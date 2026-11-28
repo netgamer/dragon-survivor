@@ -15,7 +15,7 @@ export const RUN_UPGRADES = [
   },
   {
     id: 'aspd',
-    icon: '🌀',
+    icon: '💨',
     title: '폭풍의 날갯짓',
     desc: '공격속도 +15%',
     max: 8,

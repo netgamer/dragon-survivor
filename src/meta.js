@@ -25,7 +25,7 @@ export const PERM_UPGRADES = [
   {
     id: 'aspd',
     name: '공격속도',
-    icon: '🌀',
+    icon: '💨',
     unit: 0.04,
     max: 20,
     base: 120,
