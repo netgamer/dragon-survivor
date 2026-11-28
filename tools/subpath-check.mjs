@@ -1,0 +1,35 @@
+import http from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from 'playwright';
+
+const PREFIX = '/dragon-survivor/';
+const base = path.resolve('dist');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png' };
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (!url.pathname.startsWith(PREFIX) && url.pathname !== '/') return res.writeHead(302, { location: PREFIX }).end();
+  let file = path.join(base, decodeURIComponent(url.pathname.slice(PREFIX.length - 1)));
+  const info = await stat(file).catch(() => null);
+  if (info?.isDirectory()) file = path.join(file, 'index.html');
+  const body = await readFile(file).catch(() => null);
+  if (!body) return res.writeHead(404).end('nf');
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' }).end(body);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const port = server.address().port;
+const browser = await chromium.launch();
+const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('response', (r) => { if (r.status() >= 400) errors.push(`http ${r.status()} ${r.url()}`); });
+await page.goto(`http://127.0.0.1:${port}${PREFIX}`, { waitUntil: 'networkidle' });
+await page.waitForFunction(() => window.__dragonSurvivor?.ready === true, null, { timeout: 30000 });
+await page.waitForTimeout(1500);
+const art = await page.$eval('#heroCard img.dc-canvas', (i) => ({ w: i.naturalWidth, ok: i.classList.contains('ready') }));
+await page.evaluate(() => window.__dragonSurvivor.startBattle());
+await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.3, null, { timeout: 20000 });
+const parts = await page.evaluate(() => window.__dragonSurvivor.arena.ok);
+console.log(JSON.stringify({ url: `http://127.0.0.1:${port}${PREFIX}`, art, arenaOk: parts, errors: errors.slice(0, 5) }));
+await browser.close();
+server.close();
