@@ -635,6 +635,9 @@ export class Arena {
 
   start() {
     if (!this.ok) return;
+    // a restart ("다시 출격") reuses this arena: drop the old loop and input
+    // listeners first so events never double up
+    this.stop();
     this.resetState();
     this.bindInput();
     this.renderer.compile?.(this.scene, this.camera);
