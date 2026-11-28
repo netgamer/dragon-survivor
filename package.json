@@ -1,0 +1,22 @@
+{
+  "name": "dragon-survivor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "드래곤 서바이버 — 뱀서라이크 + 알 뽑기 통합 게임",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build && touch dist/.nojekyll",
+    "preview": "vite preview --port 4174 --host 127.0.0.1",
+    "test": "node tools/test.mjs",
+    "test:game": "node tools/test.mjs",
+    "shots": "node tools/shots.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.61.1",
+    "vite": "^7.3.6"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}

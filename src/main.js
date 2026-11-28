@@ -1,0 +1,1139 @@
+import './style.css';
+import { EGGS, EGG_BY_ID, RARITY, pickEgg, oddsText } from './data.js';
+import { Sfx } from './audio.js';
+import { Roulette } from './roulette.js';
+import { Meta, PERM_UPGRADES, permCost, rankOf } from './meta.js';
+import {
+  DRAGON_LAYERS,
+  ELEMENT_META,
+  hatchDragon,
+  dragonLayers,
+  dragonName,
+  dragonRarity,
+  dragonElement,
+  signatureTrait,
+} from './dragon.js';
+import { composeCardUrl, preloadDragonArt, clearArtCache, pruneArtCache, dragonSilhouette } from './dragon-compose.js';
+import { dragonThumb, clearThumbs, BLANK } from './dragon-thumb.js';
+import { mountAura, stopAuras, auraSeed, auraStats } from './dragon-aura.js';
+import { computeStats, partBonuses, ELEMENTS, RARITY_LABEL } from './game/stats.js';
+import { Arena } from './game/arena.js';
+
+const PARTS_BASE = import.meta.env.BASE_URL;
+const $ = (s) => document.querySelector(s);
+const pad3 = (n) => String(n).padStart(3, '0');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) =>
+  String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtTime = (sec) => {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const fmtNum = (n) => {
+  const v = Math.round(n);
+  if (v >= 1000000) return `${(v / 1000000).toFixed(1)}M`;
+  if (v >= 10000) return `${Math.round(v / 1000)}K`;
+  return String(v);
+};
+
+const meta = new Meta();
+const sfx = new Sfx();
+
+const el = {
+  app: $('#app'),
+  screens: $('#screens'),
+  tabbar: $('#tabbar'),
+  goldNum: $('#goldNum'),
+  gemNum: $('#gemNum'),
+  soundBtn: $('#soundBtn'),
+  // home
+  heroCard: $('#heroCard'),
+  heroName: $('#heroName'),
+  heroSub: $('#heroSub'),
+  heroStats: $('#heroStats'),
+  skillName: $('#skillName'),
+  skillTag: $('#skillTag'),
+  skillDesc: $('#skillDesc'),
+  partBonus: $('#partBonus'),
+  bestTime: $('#bestTime'),
+  bestWave: $('#bestWave'),
+  bestKills: $('#bestKills'),
+  battleBtn: $('#battleBtn'),
+  ctaSub: $('#ctaSub'),
+  // upgrade
+  upList: $('#upList'),
+  upNote: $('#upNote'),
+  // gacha
+  roulette: $('#roulette'),
+  track: $('#track'),
+  centerFrame: $('#centerFrame'),
+  hatchCue: $('#hatchCue'),
+  oddsLine: $('#oddsLine'),
+  pull1: $('#pull1'),
+  pull5: $('#pull5'),
+  gachaHint: $('#gachaHint'),
+  recentStrip: $('#recentStrip'),
+  recentCount: $('#recentCount'),
+  // dex
+  dragonGrid: $('#dragonGrid'),
+  dragonEmpty: $('#dragonEmpty'),
+  dexSummary: $('#dexSummary'),
+  // battle
+  battle: $('#battle'),
+  arena: $('#arena'),
+  overlay: $('#arena2d'),
+  hpFill: $('#hpFill'),
+  hpText: $('#hpText'),
+  xpFill: $('#xpFill'),
+  lvNum: $('#lvNum'),
+  timer: $('#timer'),
+  waveChip: $('#waveChip'),
+  killChip: $('#killChip'),
+  runGold: $('#runGold'),
+  pauseBtn: $('#pauseBtn'),
+  bossBar: $('#bossBar'),
+  bossName: $('#bossName'),
+  bossFill: $('#bossFill'),
+  joyHint: $('#joyHint'),
+  // modals
+  levelup: $('#levelup'),
+  luCards: $('#luCards'),
+  pauseMenu: $('#pauseMenu'),
+  pauseStats: $('#pauseStats'),
+  resumeBtn: $('#resumeBtn'),
+  quitBtn: $('#quitBtn'),
+  result: $('#result'),
+  resEyebrow: $('#resEyebrow'),
+  resTitle: $('#resTitle'),
+  resSub: $('#resSub'),
+  resTime: $('#resTime'),
+  resWave: $('#resWave'),
+  resKills: $('#resKills'),
+  resLevel: $('#resLevel'),
+  resGold: $('#resGold'),
+  resGem: $('#resGem'),
+  resNote: $('#resNote'),
+  againBtn: $('#againBtn'),
+  homeBtn: $('#homeBtn'),
+  // hatch
+  hatch: $('#hatch'),
+  hatchStage: $('#hatchStage'),
+  hatchStep: $('#hatchStep'),
+  hatchTitle: $('#hatchTitle'),
+  hatchSub: $('#hatchSub'),
+  hatchBtn: $('#hatchBtn'),
+  eggWrap: $('#eggWrap'),
+  hatchEggImg: $('#hatchEggImg'),
+  hatchClose: $('#hatchClose'),
+  revealWrap: $('#revealWrap'),
+  revealCard: $('#revealCard'),
+  nextHatch: $('#nextHatch'),
+  nextHatchSub: $('#nextHatchSub'),
+  equipNew: $('#equipNew'),
+  revealClose: $('#revealClose'),
+  // detail
+  detail: $('#detail'),
+  detailBox: $('#detailBox'),
+  toast: $('#toast'),
+};
+
+let tab = 'home';
+let busy = false;
+let forcedEggs = [];
+let hatchBusy = false;
+let arena = null;
+let battleActive = false;
+
+const roulette = new Roulette({
+  el: el.roulette,
+  track: el.track,
+  frame: el.centerFrame,
+  onTick: (speed) => sfx.tick(speed),
+});
+
+/* ------------------------------------------------------------------ ui -- */
+
+function toast(msg, ms = 1800) {
+  el.toast.textContent = msg;
+  el.toast.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.toast.classList.remove('show'), ms);
+}
+
+function updateWallet() {
+  el.goldNum.textContent = fmtNum(meta.gold);
+  el.gemNum.textContent = fmtNum(meta.gems);
+}
+
+function setTab(next) {
+  tab = next;
+  for (const s of el.screens.querySelectorAll('.screen')) {
+    const on = s.dataset.screen === next;
+    s.classList.toggle('is-on', on);
+    s.hidden = !on;
+    if (on) s.scrollTop = 0;
+  }
+  for (const b of el.tabbar.querySelectorAll('.tab')) {
+    b.classList.toggle('is-on', b.dataset.tab === next);
+  }
+  if (next === 'home') renderHome();
+  if (next === 'upgrade') renderUpgrades();
+  if (next === 'dex') renderDex();
+  if (next === 'gacha') {
+    renderRecent();
+    requestAnimationFrame(() => {
+      roulette._measure();
+      roulette.render(roulette.p);
+    });
+    el.gachaHint.textContent =
+      meta.pending.length > 0
+        ? `부화 대기 중인 알 ${meta.pending.length}개 — [알 깨기]를 눌러 주세요!`
+        : '전투에서 젬을 모아 전설의 드래곤을 노려보세요.';
+  }
+  updateHatchCue();
+}
+
+/* ---------------------------------------------------------------- cards -- */
+
+function elementOf(dragon) {
+  return ELEMENTS[dragonElement(dragon)] || ELEMENTS.white;
+}
+
+async function mountCardAura(canvas, dragon) {
+  if (!canvas || !canvas.getContext) return;
+  const element = dragonElement(dragon);
+  let profile = null;
+  try {
+    profile = await dragonSilhouette(dragon, PARTS_BASE);
+  } catch (_) {
+    profile = null;
+  }
+  if (!canvas.isConnected) return;
+  mountAura(canvas, { element, profile, seed: auraSeed(`${dragon.id}:${element}`) });
+}
+
+/** Paint every dragon portrait placeholder inside `root`. */
+function paintCards(root) {
+  for (const img of root.querySelectorAll('img.dc-canvas[data-dragon]')) {
+    const d = meta.findDragon(img.dataset.dragon);
+    if (!d) continue;
+    const box = img.parentElement ? img.parentElement.clientWidth : 320;
+    const canvas = img.parentElement ? img.parentElement.querySelector('canvas.dc-aura') : null;
+    mountCardAura(canvas, d);
+    const px = Math.round(Math.min(560, Math.max(300, box * Math.min(2, window.devicePixelRatio || 1))));
+    composeCardUrl(d, PARTS_BASE, px)
+      .then((url) => {
+        if (!url || !img.isConnected) return;
+        img.onload = () => img.classList.add('ready');
+        img.src = url;
+        if (img.complete && img.naturalWidth) img.classList.add('ready');
+      })
+      .catch(() => {});
+  }
+}
+
+function cardArt(dragon) {
+  return `<img class="dc-canvas" data-dragon="${dragon.id}" alt="" draggable="false" decoding="async" />
+    <canvas class="dc-aura" data-aura="${dragonElement(dragon)}" aria-hidden="true"></canvas>`;
+}
+
+function traitsMarkup(dragon, slots = ['wings', 'body', 'eyes', 'horns', 'acc', 'bg']) {
+  return slots
+    .map((slot) => {
+      const layer = dragonLayers(dragon, PARTS_BASE).find((l) => l.layer === slot);
+      if (!layer) return '';
+      const c = RARITY[layer.rarity].color;
+      return `<li class="dc-trait" title="${esc(layer.layerKo)} · ${esc(layer.part.name)} (${RARITY[layer.rarity].label})">
+        <span class="k">${esc(layer.layerKo)}</span>
+        <span class="v">${esc(layer.part.name)}</span>
+        <span class="dot" style="--c:${c}"></span>
+      </li>`;
+    })
+    .join('');
+}
+
+function dragonCardMarkup(dragon, { isNew = false, showTraits = true } = {}) {
+  const rar = dragonRarity(dragon);
+  const element = elementOf(dragon);
+  const egg = EGG_BY_ID[dragon.egg];
+  return `<article class="dc" data-rarity="${dragon.rarity}" style="--rar:${rar.color}">
+    <div class="dc-art">
+      ${cardArt(dragon)}
+      ${isNew ? '<span class="dc-ribbon">NEW</span>' : ''}
+      <div class="dc-badges">
+        <span class="dc-badge">${rar.label}</span>
+        <span class="dc-badge ghost">${element.icon} ${element.ko}</span>
+      </div>
+      <div class="dc-shine"></div>
+    </div>
+    <div class="dc-meta">
+      <div>
+        <h3 class="dc-name">${esc(dragonName(dragon))}</h3>
+        <p class="dc-origin">🥚 ${esc(egg.name)} · 친화 ${Math.round((dragon.affinity || 1) * 100)}%</p>
+      </div>
+      <span class="dc-serial">#${pad3(dragon.serial)}</span>
+    </div>
+    ${showTraits ? `<ul class="dc-traits">${traitsMarkup(dragon)}</ul>` : ''}
+  </article>`;
+}
+
+/* ----------------------------------------------------------------- home -- */
+
+const STAT_ROWS = [
+  ['atk', 'ATK', '공격력'],
+  ['spd', 'SPD', '공격속도'],
+  ['hp', 'HP', '체력'],
+  ['crit', 'CRIT', '치명타'],
+  ['mov', 'MOV', '이동'],
+  ['mag', 'MAG', '자석'],
+];
+
+function statRows(stats) {
+  const values = [
+    Math.round(stats.atk),
+    `${stats.aspd.toFixed(2)}/s`,
+    fmtNum(stats.maxHp),
+    `${Math.round(stats.crit * 100)}%`,
+    stats.speed.toFixed(1),
+    `${stats.magnet.toFixed(1)}m`,
+  ];
+  return STAT_ROWS.map(
+    ([key, tag, label], i) =>
+      `<li class="${i < 4 ? 'big' : 'small'}"><i class="sic sic-${key}">${tag}</i><span>${label}</span><b>${values[i]}</b></li>`
+  ).join('');
+}
+
+function renderHome() {
+  const dragon = meta.activeDragon();
+  if (!dragon) return;
+  const stats = computeStats(dragon, { perms: meta.perms });
+  const rar = dragonRarity(dragon);
+  const element = elementOf(dragon);
+  stopAuras(el.heroCard);
+  el.heroCard.innerHTML = dragonCardMarkup(dragon, { showTraits: false });
+  paintCards(el.heroCard);
+  el.heroName.textContent = dragonName(dragon);
+  el.heroSub.innerHTML = `<span class="pill" style="--c:${rar.color}">${rar.label}</span>
+    <span class="pill ghost">${element.icon} ${element.ko}</span>
+    <span class="serial">#${pad3(dragon.serial)}</span>`;
+  el.heroStats.innerHTML = statRows(stats);
+  el.skillName.textContent = element.skillName;
+  el.skillTag.textContent = `${element.ko} 속성`;
+  el.skillDesc.textContent = element.skillDesc;
+  el.partBonus.innerHTML = partBonuses(dragon)
+    .map(
+      (p) => `<li><span class="bk">${esc(p.slotKo)}</span>
+        <span class="bv">${esc(p.name)}</span>
+        <span class="bp">+${p.pct}% ${p.label}</span></li>`
+    )
+    .join('');
+  el.bestTime.textContent = fmtTime(meta.best.time);
+  el.bestWave.textContent = String(meta.best.wave);
+  el.bestKills.textContent = fmtNum(meta.best.kills);
+  el.ctaSub.textContent = `기본 공격 ${element.basicName} · 3분 생존`;
+}
+
+/* -------------------------------------------------------------- upgrade -- */
+
+function renderUpgrades() {
+  el.upList.innerHTML = PERM_UPGRADES.map((def) => {
+    const lv = meta.permLevel(def.id);
+    const maxed = lv >= def.max;
+    const cost = meta.permNextCost(def.id);
+    const afford = !maxed && meta.gold >= cost;
+    return `<li class="up${maxed ? ' maxed' : ''}" data-id="${def.id}">
+      <span class="up-icon">${def.icon}</span>
+      <div class="up-body">
+        <div class="up-head">
+          <b>${def.name}</b>
+          <span class="up-lv">Lv.${lv}<i>/${def.max}</i></span>
+        </div>
+        <p class="up-desc">${def.desc(lv)}${lv < def.max ? ` <em>→ ${def.desc(lv + 1)}</em>` : ''}</p>
+        <div class="up-dots">${Array.from({ length: def.max })
+          .map((_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`)
+          .join('')}</div>
+      </div>
+      <button class="up-buy ${afford ? '' : 'off'}" type="button" ${maxed ? 'disabled' : ''} data-buy="${def.id}">
+        ${maxed ? 'MAX' : `💰 ${fmtNum(cost)}`}
+      </button>
+    </li>`;
+  }).join('');
+  el.upNote.textContent = `보유 골드 💰 ${fmtNum(meta.gold)} · 골드는 전투에서 획득합니다.`;
+}
+
+/* ----------------------------------------------------------------- gacha -- */
+
+function updateHatchCue() {
+  const n = meta.pending.length;
+  el.hatchCue.hidden = n === 0;
+  if (n > 0) {
+    el.hatchCue.querySelector('.hc-text').textContent = n > 1 ? `${n}개 부화` : '알 깨기!';
+  }
+}
+
+function nextEgg() {
+  if (forcedEggs.length) {
+    const id = forcedEggs.shift();
+    if (EGG_BY_ID[id]) return EGG_BY_ID[id];
+  }
+  return pickEgg();
+}
+
+function pullCostMessage(count) {
+  if (count === 1) return '💎 100 (또는 💰 900)';
+  return '💎 450 (또는 💰 4,000)';
+}
+
+function payForPull(count) {
+  const gemCost = count === 1 ? 100 : 450;
+  const goldCost = count === 1 ? 900 : 4000;
+  if (meta.gems >= gemCost) {
+    meta.spend(0, gemCost);
+    return true;
+  }
+  if (meta.gold >= goldCost) {
+    meta.spend(goldCost, 0);
+    return true;
+  }
+  toast(`젬이 부족해요 · 💎 ${gemCost} 또는 💰 ${goldCost.toLocaleString()} 필요`);
+  return false;
+}
+
+async function pull(count = 1) {
+  if (busy) return null;
+  if (!payForPull(count)) return null;
+  busy = true;
+  updateWallet();
+  sfx.unlock();
+  el.pull1.disabled = true;
+  el.pull5.disabled = true;
+  el.gachaHint.textContent = '알이 굴러가는 중…';
+  const winners = [];
+  for (let i = 0; i < count; i++) winners.push(nextEgg());
+  const pulled = [];
+  for (let i = 0; i < count; i++) {
+    const duration = count === 1 ? 3600 : i === 0 ? 2200 : 760;
+    const distance = count === 1 ? rand(30, 34) : i === 0 ? rand(22, 25) : rand(5, 7);
+    await roulette.spinTo(winners[i].id, { duration, distance });
+    const rar = RARITY[winners[i].rarity];
+    roulette.setFrameColor(rar.color, rar.glow);
+    sfx.reveal(rar.rank);
+    meta.pulls++;
+    meta.addPending(winners[i].id);
+    pulled.push(winners[i].id);
+    if (i < count - 1) await wait(280);
+  }
+  meta.save();
+  busy = false;
+  el.pull1.disabled = false;
+  el.pull5.disabled = false;
+  updateHatchCue();
+  el.gachaHint.textContent =
+    meta.pending.length > 0
+      ? `알 ${meta.pending.length}개가 부화를 기다려요 — [알 깨기]를 눌러 주세요!`
+      : '한 번 더 돌려볼까요?';
+  if (meta.pending.length) openHatch();
+  return pulled;
+}
+
+function rand(a, b) {
+  return a + Math.random() * (b - a);
+}
+
+/* ----------------------------------------------------------------- hatch -- */
+
+function openHatch() {
+  if (!meta.pending.length) return;
+  const entry = meta.pending[0];
+  const egg = EGG_BY_ID[entry.egg];
+  el.hatchEggImg.src = egg.img;
+  el.hatchEggImg.alt = egg.name;
+  el.hatch.classList.add('open');
+  el.hatch.setAttribute('aria-hidden', 'false');
+  resetEggStage();
+  updateHatchStep();
+  sfx.click();
+}
+
+function closeHatch() {
+  stopAuras(el.revealCard);
+  pruneArtCache(6);
+  el.hatch.classList.remove('open');
+  el.hatch.setAttribute('aria-hidden', 'true');
+  resetEggStage();
+  updateHatchCue();
+  if (tab === 'home') renderHome();
+  if (tab === 'dex') renderDex();
+}
+
+function resetEggStage() {
+  stopAuras(el.revealCard);
+  el.hatchStage.hidden = false;
+  el.revealWrap.hidden = true;
+  el.revealCard.innerHTML = '';
+  el.eggWrap.classList.remove('shake', 'cracking', 'bursting');
+  el.eggWrap.style.opacity = '';
+  el.hatchBtn.hidden = false;
+  el.hatchBtn.disabled = false;
+  el.hatchTitle.textContent = '알이 흔들리고 있어요…';
+  el.hatchSub.textContent = '톡톡 두드리면 곧 부화해요';
+}
+
+function updateHatchStep() {
+  const total = meta.pending.length;
+  el.hatchStep.textContent = total ? `부화 대기 ${total}개` : '';
+  const showNext = total > 0 && !el.revealWrap.hidden;
+  el.nextHatch.hidden = !showNext;
+  if (showNext) el.nextHatchSub.textContent = `${total}개 남음`;
+}
+
+async function hatchCurrent() {
+  if (hatchBusy) return null;
+  const entry = meta.pending[0];
+  if (!entry) return null;
+  const egg = EGG_BY_ID[entry.egg];
+  hatchBusy = true;
+  el.hatchBtn.disabled = true;
+  el.hatchTitle.textContent = '흔들… 흔들…';
+  el.hatchSub.textContent = '금이 가고 있어요!';
+  el.eggWrap.classList.remove('cracking', 'bursting');
+  el.eggWrap.classList.add('shake');
+  sfx.crack(0.35);
+  await wait(180);
+  sfx.crack(0.55);
+  await wait(190);
+  el.eggWrap.classList.remove('shake');
+  el.eggWrap.classList.add('cracking');
+  sfx.crack(1);
+  if (navigator.vibrate) {
+    try {
+      navigator.vibrate([10, 30, 14]);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+  await wait(420);
+  el.eggWrap.classList.add('bursting');
+  el.hatchTitle.textContent = '쩍—!';
+
+  const result = hatchDragon(egg.id);
+  const dragon = meta.addDragon(result);
+  meta.takePending(0);
+  meta.save();
+  updateWallet();
+  await preloadDragonArt(dragon, PARTS_BASE).catch(() => {});
+  sfx.burst(rankOf(dragon.rarity));
+  await wait(200);
+  showReveal(dragon);
+  hatchBusy = false;
+  el.hatchBtn.disabled = false;
+  return dragon;
+}
+
+function showReveal(dragon) {
+  const rar = dragonRarity(dragon);
+  stopAuras(el.revealCard);
+  el.hatchStage.hidden = true;
+  el.revealWrap.hidden = false;
+  el.revealCard.innerHTML = dragonCardMarkup(dragon, { isNew: true });
+  paintCards(el.revealCard);
+  const card = el.revealCard.querySelector('.dc');
+  requestAnimationFrame(() => card && card.classList.add('pop'));
+  sfx.reveal(Math.max(1, rar.rank));
+  el.equipNew.dataset.id = dragon.id;
+  el.equipNew.classList.toggle('is-equipped', meta.activeId === dragon.id);
+  updateHatchStep();
+}
+
+function equipDragon(id) {
+  const d = meta.setActive(id);
+  if (!d) return null;
+  updateWallet();
+  sfx.click();
+  return d;
+}
+
+/* ---------------------------------------------------------------- recent -- */
+
+function renderRecent() {
+  const list = meta.dragons.slice(0, 4);
+  el.recentCount.textContent = `${meta.dragons.length}마리`;
+  if (!list.length) {
+    el.recentStrip.innerHTML = '<p class="recent-empty">아직 부화한 드래곤이 없어요</p>';
+    return;
+  }
+  el.recentStrip.innerHTML = list
+    .map(
+      (d) => `<button class="recent-item" type="button" data-id="${d.id}" style="--rar:${RARITY[d.rarity].color}" aria-label="${esc(dragonName(d))} 상세">
+        <img alt="" data-thumb="${d.id}" src="${BLANK}" />
+        <span>#${pad3(d.serial)}</span>
+      </button>`
+    )
+    .join('');
+  el.recentStrip.querySelectorAll('.recent-item').forEach((b) => {
+    const id = b.dataset.id;
+    b.addEventListener('click', () => openDetail(id));
+  });
+  const byId = new Map(list.map((d) => [d.id, d]));
+  let chain = Promise.resolve();
+  for (const img of el.recentStrip.querySelectorAll('img[data-thumb]')) {
+    const d = byId.get(img.dataset.thumb);
+    if (!d) continue;
+    chain = chain
+      .then(() => dragonThumb(d, PARTS_BASE, 200))
+      .then((url) => {
+        if (url && img.isConnected) img.src = url;
+      })
+      .catch(() => {});
+  }
+}
+
+/* ------------------------------------------------------------------- dex -- */
+
+function renderDex() {
+  const list = meta.dragons;
+  el.dragonEmpty.hidden = list.length > 0;
+  el.dexSummary.textContent = `부화 ${list.length}마리 · 6파츠 조합 · 80% 속성 친화`;
+  el.dragonGrid.innerHTML = list
+    .slice(0, 48)
+    .map((d) => {
+      const rar = RARITY[d.rarity];
+      const active = d.id === meta.activeId;
+      return `<button class="dg${active ? ' is-active' : ''}" type="button" data-id="${d.id}" data-rarity="${d.rarity}" style="--rar:${rar.color}"
+        aria-label="${esc(dragonName(d))} #${d.serial} 상세 보기">
+        <span class="dg-art"><img alt="" draggable="false" data-thumb="${d.id}" src="${BLANK}" /></span>
+        <span class="dg-name">${esc(dragonName(d))}</span>
+        <span class="dg-sub"><i>#${pad3(d.serial)}</i><span>${rar.label}</span></span>
+        ${active ? '<span class="dg-active">출격 중</span>' : ''}
+      </button>`;
+    })
+    .join('');
+
+  const byId = new Map(list.map((d) => [d.id, d]));
+  const imgs = [...el.dragonGrid.querySelectorAll('img[data-thumb]')];
+  let chain = Promise.resolve();
+  for (const img of imgs) {
+    const d = byId.get(img.dataset.thumb);
+    if (!d) continue;
+    chain = chain
+      .then(() => dragonThumb(d, PARTS_BASE, 220))
+      .then((url) => {
+        if (url && img.isConnected) img.src = url;
+      })
+      .catch(() => {});
+  }
+}
+
+function openDetail(id) {
+  const dragon = meta.findDragon(id);
+  if (!dragon) return;
+  const stats = computeStats(dragon, { perms: meta.perms });
+  const element = elementOf(dragon);
+  const active = meta.activeId === dragon.id;
+  stopAuras(el.detailBox);
+  el.detailBox.innerHTML = `
+    ${dragonCardMarkup(dragon)}
+    <div class="detail-stats">
+      ${statRows(stats)}
+    </div>
+    <div class="panel detail-skill">
+      <div class="panel-head"><h3>⚡ ${element.skillName}</h3><span class="panel-tag">${element.ko}</span></div>
+      <p class="skill-desc">${element.basicDesc} ${element.skillDesc}</p>
+    </div>
+    <button class="btn btn-primary" type="button" id="detailEquip" ${active ? 'disabled' : ''}>
+      <span class="btn-label">${active ? '출격 중인 드래곤' : '출격 드래곤으로 설정'}</span>
+    </button>
+    <button class="btn btn-ghost wide" type="button" id="detailClose"><span class="btn-label">닫기</span></button>`;
+  paintCards(el.detailBox);
+  el.detail.classList.add('open');
+  el.detail.setAttribute('aria-hidden', 'false');
+  el.detailBox.querySelector('#detailClose').addEventListener('click', closeDetail);
+  const eq = el.detailBox.querySelector('#detailEquip');
+  if (eq && !active) {
+    eq.addEventListener('click', () => {
+      equipDragon(dragon.id);
+      closeDetail();
+      renderDex();
+      renderHome();
+      toast(`${dragonName(dragon)} 출격 준비 완료!`);
+    });
+  }
+}
+
+function closeDetail() {
+  stopAuras(el.detailBox);
+  el.detail.classList.remove('open');
+  el.detail.setAttribute('aria-hidden', 'true');
+}
+
+/* ---------------------------------------------------------------- battle -- */
+
+function ensureArena() {
+  const dragon = meta.activeDragon();
+  if (!dragon) return null;
+  if (arena && arena.dragon && arena.dragon.id === dragon.id) return arena;
+  if (arena) {
+    arena.dispose();
+    arena = null;
+    // a disposed WebGL context can never be revived: hand the new scene a
+    // brand new canvas instead of reusing the old one
+    const old = el.arena;
+    const fresh = document.createElement('canvas');
+    fresh.id = 'arena';
+    fresh.className = 'arena-canvas';
+    old.replaceWith(fresh);
+    el.arena = fresh;
+  }
+  arena = new Arena(el.arena, el.overlay, {
+    dragon,
+    meta,
+    sfx,
+    perms: meta.perms,
+    onHud: updateHud,
+    onLevelUp: showLevelUp,
+    onEnd: onBattleEnd,
+    onEvent: onBattleEvent,
+  });
+  if (!arena.ok) {
+    toast('이 브라우저에서 3D를 시작할 수 없어요 (WebGL 필요)');
+    return null;
+  }
+  return arena;
+}
+
+function startBattle() {
+  const a = ensureArena();
+  if (!a) return;
+  setTab('home');
+  el.battle.hidden = false;
+  el.battle.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('in-battle');
+  el.joyHint.classList.add('show');
+  setTimeout(() => el.joyHint.classList.remove('show'), 2600);
+  el.bossBar.hidden = true;
+  updateHud(a.hudState());
+  a.start();
+  battleActive = true;
+  el.luCards.innerHTML = '';
+  el.levelup.classList.remove('open');
+  el.pauseMenu.classList.remove('open');
+  el.result.classList.remove('open');
+  requestAnimationFrame(() => a.resize());
+  sfx.unlock();
+  sfx.battleStart?.();
+}
+
+function leaveBattle() {
+  battleActive = false;
+  el.battle.hidden = true;
+  el.battle.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('in-battle');
+  el.levelup.classList.remove('open');
+  el.pauseMenu.classList.remove('open');
+  el.result.classList.remove('open');
+  if (arena) {
+    arena.paused = true;
+    arena.stop();
+  }
+}
+
+function updateHud(s) {
+  if (!s) return;
+  const hpPct = Math.max(0, Math.min(1, s.hp / Math.max(1, s.maxHp)));
+  el.hpFill.style.width = `${hpPct * 100}%`;
+  el.hpFill.classList.toggle('low', hpPct < 0.3);
+  const hpShown = Math.ceil(Math.min(s.hp, s.maxHp));
+  el.hpText.textContent = s.shield > 0 ? `${hpShown} / ${s.maxHp}  +${Math.ceil(s.shield)}` : `${hpShown} / ${s.maxHp}`;
+  el.xpFill.style.width = `${Math.min(100, (s.xp / Math.max(1, s.xpNeed)) * 100)}%`;
+  el.lvNum.textContent = String(s.level);
+  el.timer.textContent = fmtTime(s.time);
+  el.waveChip.textContent = `웨이브 ${s.wave}`;
+  el.killChip.textContent = `☠ ${s.kills}`;
+  el.runGold.textContent = `💰 ${s.gold}  💎 ${s.gems}`;
+  const bossOn = !!s.bossName;
+  el.bossBar.hidden = !bossOn;
+  if (bossOn) {
+    el.bossName.textContent = s.bossName;
+    el.bossFill.style.width = `${Math.max(0, s.bossHpPct * 100)}%`;
+  }
+}
+
+function showLevelUp(cards, level) {
+  el.levelup.classList.add('open');
+  el.levelup.setAttribute('aria-hidden', 'false');
+  el.luCards.innerHTML = cards
+    .map(
+      (c, i) => `<button class="lucard tier-${c.tier}" type="button" data-id="${c.id}" style="--i:${i}">
+        <span class="lu-icon">${c.icon}</span>
+        <span class="lu-card-title">${c.title}</span>
+        <span class="lu-card-desc">${c.desc}</span>
+        <span class="lu-lv">${c.id === 'evolve' ? '각성' : `Lv ${(arena?.levels[c.id] || 0) + 1}/${c.max}`}</span>
+      </button>`
+    )
+    .join('');
+  const sub = el.levelup.querySelector('.lu-sub');
+  if (sub) sub.textContent = `일시정지 · Lv.${level} · 3장 중 1장을 고르세요`;
+}
+
+function pickLevelUp(id) {
+  if (!arena) return;
+  el.levelup.classList.remove('open');
+  el.levelup.setAttribute('aria-hidden', 'true');
+  arena.takeUpgrade(id);
+  sfx.click();
+  if (arena.pendingLevels > 0) {
+    // the arena reopens the modal itself after a beat
+  }
+}
+
+function onBattleEvent(name, data) {
+  if (name === 'bossSpawn') {
+    if (data && data.name) {
+      el.bossName.textContent = data.name;
+      el.bossBar.hidden = false;
+      el.bossFill.style.width = '100%';
+    }
+    toast(`⚠️ ${data?.name || '보스'} 등장!`, 2200);
+  }
+}
+
+function onBattleEnd(res) {
+  const goldReward = Math.round(res.gold + res.time * 2);
+  const gemReward = Math.round(res.gems + 8 + res.kills / 25 + (res.win ? 45 : 0) + (res.wave - 1) * 2);
+  meta.addGold(goldReward);
+  meta.addGems(gemReward);
+  meta.recordRun({ time: res.time, wave: res.wave, kills: res.kills, level: res.level, win: res.win });
+  meta.save();
+  updateWallet();
+
+  el.resEyebrow.textContent = res.win ? 'VICTORY' : 'GAME OVER';
+  el.resEyebrow.className = `res-eyebrow ${res.win ? 'win' : ''}`;
+  el.resTitle.textContent = res.win ? '전장을 정리했습니다!' : '쓰러졌습니다';
+  el.resSub.textContent = res.win
+    ? '용암 골렘을 쓰러뜨리고 3분의 전장을 지켜냈어요.'
+    : res.reason === 'quit'
+      ? '전장에서 후퇴했습니다.'
+      : '더 강해져서 다시 도전해 보세요.';
+  el.resTime.textContent = fmtTime(res.time);
+  el.resWave.textContent = String(res.wave);
+  el.resKills.textContent = String(res.kills);
+  el.resLevel.textContent = String(res.level);
+  el.resGold.textContent = `+${goldReward}`;
+  el.resGem.textContent = `+${gemReward}`;
+  el.resNote.textContent = `전투 골드 ${res.gold} + 생존 보너스 · 다음 판 영구 강화에 쓰세요`;
+  el.result.classList.add('open');
+  el.result.setAttribute('aria-hidden', 'false');
+  el.levelup.classList.remove('open');
+  el.pauseMenu.classList.remove('open');
+}
+
+/* ---------------------------------------------------------------- events -- */
+
+el.tabbar.addEventListener('click', (e) => {
+  const b = e.target.closest('.tab');
+  if (b) setTab(b.dataset.tab);
+});
+
+el.soundBtn.addEventListener('click', () => {
+  sfx.unlock();
+  const on = sfx.toggle();
+  el.soundBtn.setAttribute('aria-pressed', String(on));
+  el.soundBtn.setAttribute('aria-label', on ? '소리 끄기' : '소리 켜기');
+  el.app.classList.toggle('muted', !on);
+  if (on) sfx.click();
+});
+
+el.battleBtn.addEventListener('click', startBattle);
+
+el.upList.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-buy]');
+  if (!b) return;
+  const id = b.dataset.buy;
+  const cost = meta.permNextCost(id);
+  if (!Number.isFinite(cost)) return;
+  if (meta.gold < cost) {
+    toast('골드가 부족해요 · 전투에서 골드를 모아보세요');
+    return;
+  }
+  if (meta.buyPerm(id)) {
+    sfx.upgrade?.();
+    updateWallet();
+    renderUpgrades();
+    renderHome();
+  }
+});
+
+el.pull1.addEventListener('click', () => pull(1));
+el.pull5.addEventListener('click', () => pull(5));
+el.hatchCue.addEventListener('click', openHatch);
+
+el.dragonGrid.addEventListener('click', (e) => {
+  const b = e.target.closest('.dg');
+  if (b) openDetail(b.dataset.id);
+});
+
+el.detail.addEventListener('click', (e) => {
+  if (e.target === el.detail) closeDetail();
+});
+
+/* hatch events */
+el.hatchClose.addEventListener('click', closeHatch);
+el.hatchBtn.addEventListener('click', hatchCurrent);
+el.eggWrap.addEventListener('click', hatchCurrent);
+el.eggWrap.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    hatchCurrent();
+  }
+});
+el.nextHatch.addEventListener('click', async () => {
+  resetEggStage();
+  updateHatchStep();
+  await wait(60);
+  hatchCurrent();
+});
+el.equipNew.addEventListener('click', () => {
+  const id = el.equipNew.dataset.id;
+  if (!id) return;
+  equipDragon(id);
+  toast('출격 드래곤을 교체했어요!');
+  el.equipNew.classList.add('is-equipped');
+  el.equipNew.querySelector('.btn-label').textContent = '출격 중';
+  renderHome();
+  renderDex();
+});
+el.revealClose.addEventListener('click', closeHatch);
+
+/* battle events */
+el.pauseBtn.addEventListener('click', () => {
+  if (!arena || !battleActive) return;
+  if (arena.ended) return;
+  arena.paused = true;
+  const s = arena.hudState();
+  el.pauseStats.innerHTML = `<span>⏱ ${fmtTime(s.time)}</span><span>🌊 웨이브 ${s.wave}</span><span>☠ ${s.kills}</span><span>Lv.${s.level}</span>`;
+  el.pauseMenu.classList.add('open');
+});
+el.resumeBtn.addEventListener('click', () => {
+  el.pauseMenu.classList.remove('open');
+  if (arena) {
+    arena.paused = false;
+    arena.last = performance.now();
+  }
+});
+el.quitBtn.addEventListener('click', () => {
+  el.pauseMenu.classList.remove('open');
+  if (arena && !arena.ended) arena.finish(false, 'quit');
+});
+el.againBtn.addEventListener('click', () => {
+  el.result.classList.remove('open');
+  startBattle();
+});
+el.homeBtn.addEventListener('click', () => {
+  el.result.classList.remove('open');
+  leaveBattle();
+  setTab('home');
+  renderHome();
+});
+
+el.luCards.addEventListener('click', (e) => {
+  const b = e.target.closest('.lucard');
+  if (b) pickLevelUp(b.dataset.id);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (el.detail.classList.contains('open')) return closeDetail();
+    if (el.hatch.classList.contains('open')) return closeHatch();
+    if (el.pauseMenu.classList.contains('open') && arena && !arena.ended) {
+      el.pauseMenu.classList.remove('open');
+      arena.paused = false;
+      return;
+    }
+    if (battleActive && arena && !arena.ended) {
+      arena.paused = true;
+      el.pauseMenu.classList.add('open');
+    }
+  }
+});
+
+const unlock = () => {
+  try {
+    sfx.unlock();
+  } catch (_) {
+    /* audio blocked */
+  }
+  window.removeEventListener('pointerdown', unlock);
+};
+window.addEventListener('pointerdown', unlock, { once: true });
+
+/* ------------------------------------------------------------------ boot -- */
+
+el.oddsLine.textContent = `8종의 알 · ${oddsText()}`;
+el.soundBtn.setAttribute('aria-pressed', String(sfx.enabled));
+el.app.classList.toggle('muted', !sfx.enabled);
+roulette.setFrameColor('#ff4dd2', 'rgba(255,77,210,.7)');
+renderHome();
+renderUpgrades();
+renderDex();
+updateWallet();
+updateHatchCue();
+
+const preload = Promise.all(
+  EGGS.map(
+    (egg) =>
+      new Promise((resolve) => {
+        const img = new Image();
+        img.onload = resolve;
+        img.onerror = resolve;
+        img.src = egg.img;
+      })
+  )
+);
+
+/* ------------------------------------------------------------- test hook -- */
+
+function battleState() {
+  if (!arena) return null;
+  const h = arena.hudState();
+  return {
+    ...h,
+    enemyCount: h.enemies,
+    projectileCount: h.projectiles,
+    gemCount: h.gemsOnGround,
+    levelupOpen: arena.levelupOpen,
+    pendingLevels: arena.pendingLevels,
+    ended: arena.ended,
+    paused: arena.paused,
+    levels: { ...arena.levels },
+    stats: {
+      atk: arena.stats.atk,
+      aspd: arena.stats.aspd,
+      maxHp: arena.stats.maxHp,
+      crit: arena.stats.crit,
+      element: arena.stats.element,
+    },
+    ok: arena.ok,
+  };
+}
+
+window.__dragonSurvivor = {
+  ready: false,
+  meta,
+  get arena() {
+    return arena;
+  },
+  state: () => ({
+    tab,
+    gold: meta.gold,
+    gems: meta.gems,
+    busy,
+    activeId: meta.activeId,
+    dragons: meta.dragons.length,
+    pending: meta.pending.length,
+    hatchOpen: el.hatch.classList.contains('open'),
+    detailOpen: el.detail.classList.contains('open'),
+    battleOpen: !el.battle.hidden,
+    battle: battleState(),
+    perms: { ...meta.perms },
+    best: { ...meta.best },
+    levels: arena ? { ...arena.levels } : {},
+    elapsed: arena ? arena.time : 0,
+  }),
+  startBattle,
+  leaveBattle,
+  setTab,
+  pull,
+  queue: (ids) => {
+    forcedEggs = [...ids];
+  },
+  openHatch,
+  hatchCurrent,
+  closeHatch,
+  equipDragon,
+  openDetail,
+  closeDetail,
+  buyUpgrade: (id) => {
+    const ok = meta.buyPerm(id);
+    if (ok) {
+      updateWallet();
+      renderUpgrades();
+      renderHome();
+    }
+    return ok;
+  },
+  pickLevelUp,
+  // deterministic hooks for the automated run
+  dev: {
+    setTimeScale: (v) => {
+      if (arena) arena.timeScale = v;
+    },
+    setTime: (t) => {
+      if (arena) arena.time = t;
+    },
+    spawnEnemyAt: (type, x, z) => {
+      if (!arena) return null;
+      const e = arena.spawnEnemy(type);
+      if (e) {
+        e.x = arena.hero.x + (x || 2);
+        e.z = arena.hero.z + (z || 0);
+      }
+      return !!e;
+    },
+    hatch: (eggId) => {
+      const d = meta.addDragon(hatchDragon(eggId || 'white'));
+      updateWallet();
+      renderDex();
+      return d.id;
+    },
+    spawnBoss: (kind) => {
+      if (arena) arena.spawnBoss(kind || 'goblin-king');
+      return !!arena;
+    },
+    damageHero: (n) => {
+      if (arena) arena.damageHero(n);
+    },
+    setHp: (n) => {
+      if (arena) arena.hp = n;
+    },
+    grantXp: (n) => {
+      if (arena) arena.addXp(n);
+    },
+    killBoss: () => {
+      if (arena && arena.boss) arena.hitEnemy(arena.boss, 1e9, {});
+      return true;
+    },
+    finish: (win) => {
+      if (arena) arena.finish(!!win, 'dev');
+    },
+    addGold: (n) => {
+      meta.addGold(n);
+      updateWallet();
+    },
+    addGems: (n) => {
+      meta.addGems(n);
+      updateWallet();
+    },
+    resetSave: () => {
+      meta.reset();
+      updateWallet();
+      renderHome();
+      renderDex();
+      renderUpgrades();
+    },
+    auraStats,
+    statsApi: { computeStats },
+    partCount: DRAGON_LAYERS.reduce((s, l) => s + l.parts.length, 0),
+    elements: Object.keys(ELEMENTS),
+    elementMeta: (el) => ELEMENTS[el],
+    signatureTrait,
+    dragonElement: (id) => {
+      const d = meta.findDragon(id || meta.activeId);
+      return d ? dragonElement(d) : null;
+    },
+  },
+};
+
+preload.then(() => {
+  window.__dragonSurvivor.ready = true;
+  el.app.classList.add('ready');
+});
