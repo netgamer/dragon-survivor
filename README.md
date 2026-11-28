@@ -8,6 +8,11 @@
 - **플랫폼**: 모바일 브라우저 390×844 우선, 데스크톱(키보드) 지원
 - **기술**: Three.js(WebGL2) + Canvas2D 오버레이 + Vite
 
+## 바로 플레이
+
+- **라이브**: <https://netgamer.github.io/dragon-survivor/> (GitHub Pages · `gh-pages` 브랜치)
+- **저장소**: <https://github.com/netgamer/dragon-survivor>
+
 ---
 
 ## 플레이 방법
