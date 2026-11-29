@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no"
+    />
+    <meta name="theme-color" content="#07040f" />
+    <meta
+      name="description"
+      content="부화시킨 드래곤으로 몰려오는 몬스터를 베어내는 뱀서라이크. 알을 뽑아 전설의 드래곤을 부화시키세요."
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>드래곤 서바이버 · Dragon Survivor</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%89%3C/text%3E%3C/svg%3E"
+    />
+    <script type="module" crossorigin src="./assets/index-CcNFD0nE.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/style-xCbqWXAY.css">
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">🐉</span>
+          <div class="brand-text">
+            <h1>드래곤 서바이버</h1>
+            <p>SURVIVE · HATCH · EVOLVE</p>
+          </div>
+        </div>
+        <div class="wallet">
+          <span class="coin coin-gold" title="골드"><i>💰</i><b id="goldNum">0</b></span>
+          <span class="coin coin-gem" title="젬"><i>💎</i><b id="gemNum">0</b></span>
+          <button id="soundBtn" class="icon-btn" type="button" aria-label="소리 끄기" aria-pressed="true">
+            <span class="ico-on">🔊</span><span class="ico-off">🔇</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="screens" id="screens">
+        <!-- ------------------------------------------------------------ home -->
+        <section class="screen is-on" id="scr-home" data-screen="home">
+          <div class="hero">
+            <div class="hero-card" id="heroCard"></div>
+            <div class="hero-side">
+              <p class="eyebrow">출격 드래곤</p>
+              <h2 class="hero-name" id="heroName">—</h2>
+              <p class="hero-sub" id="heroSub">—</p>
+              <ul class="statlist" id="heroStats"></ul>
+            </div>
+          </div>
+
+          <div class="panel skill-panel">
+            <div class="panel-head">
+              <h3>⚡ <span id="skillName">속성 스킬</span></h3>
+              <span class="panel-tag" id="skillTag">고유 스킬</span>
+            </div>
+            <p class="skill-desc" id="skillDesc"></p>
+            <ul class="bonuslist" id="partBonus"></ul>
+          </div>
+
+          <div class="best-strip">
+            <span>최고 생존 <b id="bestTime">0:00</b></span>
+            <span>최고 웨이브 <b id="bestWave">1</b></span>
+            <span>총 처치 <b id="bestKills">0</b></span>
+          </div>
+
+          <button class="cta" id="battleBtn" type="button">
+            <span class="cta-main">출격하기</span>
+            <span class="cta-sub" id="ctaSub">3분을 버텨라 · 웨이브 보스 3</span>
+          </button>
+        </section>
+
+        <!-- --------------------------------------------------------- upgrade -->
+        <section class="screen" id="scr-upgrade" data-screen="upgrade" hidden>
+          <div class="screen-head">
+            <h2>영구 강화</h2>
+            <p>골드로 드래곤을 영원히 강하게 만드세요. 모든 출격에 적용됩니다.</p>
+          </div>
+          <ul class="uplist" id="upList"></ul>
+          <p class="foot-note" id="upNote">골드는 전투에서 획득합니다.</p>
+        </section>
+
+        <!-- ----------------------------------------------------------- gacha -->
+        <section class="screen" id="scr-gacha" data-screen="gacha" hidden>
+          <div class="screen-head">
+            <h2>알 뽑기</h2>
+            <p>8종의 알에서 6파츠 드래곤이 태어납니다 · 80% 속성 친화</p>
+          </div>
+
+          <div class="roulette" id="roulette">
+            <div class="track" id="track"></div>
+            <div class="center-frame" id="centerFrame" aria-hidden="true">
+              <span class="cf-glow"></span>
+              <span class="cf-spark cf-spark-l"></span><span class="cf-spark cf-spark-r"></span>
+            </div>
+            <div class="marker marker-top" aria-hidden="true"></div>
+            <div class="marker marker-bottom" aria-hidden="true"></div>
+            <button id="hatchCue" class="hatch-cue" type="button" hidden>
+              <span class="hc-egg">🥚</span><span class="hc-text">알 깨기!</span>
+            </button>
+          </div>
+
+          <p class="odds-line" id="oddsLine"></p>
+          <div class="pullbtns">
+            <button class="btn btn-primary" id="pull1" type="button">
+              <span class="btn-label">1회 뽑기</span>
+              <span class="btn-sub" id="pull1Cost">💎 100</span>
+            </button>
+            <button class="btn btn-secondary" id="pull5" type="button">
+              <span class="btn-label">5연속 뽑기</span>
+              <span class="btn-sub" id="pull5Cost">💎 450</span>
+            </button>
+          </div>
+          <p class="foot-note" id="gachaHint">전투에서 젬을 모아 전설의 드래곤을 노려보세요.</p>
+
+          <div class="panel tip-panel">
+            <div class="panel-head"><h3>🧬 파츠가 능력치를 바꿉니다</h3><span class="panel-tag">TIP</span></div>
+            <p class="skill-desc">날개는 공격속도, 눈은 치명타, 뿔은 스킬 피해, 장식은 골드 획득을 올려요. 같은 알에서 태어나도 6파츠 조합과 속성 친화에 따라 완전히 다른 드래곤이 되고, 그 모습이 3D 전장에 그대로 나타납니다.</p>
+          </div>
+
+          <div class="recent">
+            <div class="recent-head">
+              <h3>최근 부화</h3>
+              <span id="recentCount">0마리</span>
+            </div>
+            <div class="recent-strip" id="recentStrip"></div>
+          </div>
+        </section>
+
+        <!-- ------------------------------------------------------------- dex -->
+        <section class="screen" id="scr-dex" data-screen="dex" hidden>
+          <div class="screen-head">
+            <h2>드래곤 도감</h2>
+            <p id="dexSummary">부화 0마리</p>
+          </div>
+          <div class="dragon-grid" id="dragonGrid"></div>
+          <p class="dragon-empty" id="dragonEmpty">
+            아직 부화한 드래곤이 없어요.<br />알 뽑기에서 첫 드래곤을 만나보세요!
+          </p>
+        </section>
+      </main>
+
+      <nav class="tabbar" id="tabbar" aria-label="주요 메뉴">
+        <button type="button" class="tab is-on" data-tab="home"><i>🏠</i><span>홈</span></button>
+        <button type="button" class="tab" data-tab="upgrade"><i>⚒️</i><span>강화</span></button>
+        <button type="button" class="tab" data-tab="gacha"><i>🥚</i><span>알 뽑기</span></button>
+        <button type="button" class="tab" data-tab="dex"><i>🐲</i><span>도감</span></button>
+      </nav>
+    </div>
+
+    <!-- ------------------------------------------------------------- battle -->
+    <div class="battle" id="battle" hidden aria-hidden="true">
+      <canvas id="arena" class="arena-canvas"></canvas>
+      <canvas id="arena2d" class="arena2d" aria-hidden="true"></canvas>
+
+      <div class="hud-top">
+        <div class="hpbar">
+          <div class="hpfill" id="hpFill"></div>
+          <span class="hptext" id="hpText">100 / 100</span>
+        </div>
+        <div class="xpbar">
+          <div class="xpfill" id="xpFill"></div>
+          <span class="lvbadge"><b id="lvNum">1</b></span>
+        </div>
+      </div>
+
+      <div class="hud-row">
+        <span class="hudchip hud-timer" id="timer">0:00</span>
+        <span class="hudchip" id="waveChip">웨이브 1</span>
+        <span class="hudchip" id="killChip">☠ 0</span>
+        <span class="hudchip hud-gold" id="runGold">💰 0</span>
+        <button class="hud-btn" id="pauseBtn" type="button" aria-label="일시정지">❚❚</button>
+      </div>
+
+      <div class="bossbar" id="bossBar" hidden>
+        <span id="bossName">보스</span>
+        <div class="bossbar-track"><i id="bossFill"></i></div>
+      </div>
+
+      <div class="joy-hint" id="joyHint">화면을 드래그해 이동</div>
+    </div>
+
+    <!-- ---------------------------------------------------------- level up -->
+    <div class="modal levelup" id="levelup" aria-hidden="true">
+      <div class="levelup-box">
+        <p class="lu-eyebrow">LEVEL UP</p>
+        <h2 class="lu-title">강화를 선택하세요</h2>
+        <p class="lu-sub">일시정지되었습니다 · 카드 1장</p>
+        <div class="lu-cards" id="luCards"></div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------- pause -->
+    <div class="modal pause" id="pauseMenu" aria-hidden="true">
+      <div class="pause-box">
+        <h2>일시정지</h2>
+        <p id="pauseStats">—</p>
+        <button class="btn btn-primary" id="resumeBtn" type="button">
+          <span class="btn-label">계속하기</span><span class="btn-sub">전장으로 복귀</span>
+        </button>
+        <button class="btn btn-ghost" id="quitBtn" type="button">
+          <span class="btn-label">포기하고 귀환</span><span class="btn-sub">보상은 획득한 만큼</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------ result -->
+    <div class="modal result" id="result" aria-hidden="true">
+      <div class="result-box">
+        <p class="res-eyebrow" id="resEyebrow">GAME OVER</p>
+        <h2 class="res-title" id="resTitle">쓰러졌습니다</h2>
+        <p class="res-sub" id="resSub">다시 도전해 보세요</p>
+
+        <div class="res-grid">
+          <div><span>생존 시간</span><b id="resTime">0:00</b></div>
+          <div><span>웨이브</span><b id="resWave">1</b></div>
+          <div><span>처치</span><b id="resKills">0</b></div>
+          <div><span>레벨</span><b id="resLevel">1</b></div>
+        </div>
+
+        <div class="res-reward">
+          <span class="rw rw-gold">💰 <b id="resGold">0</b></span>
+          <span class="rw rw-gem">💎 <b id="resGem">0</b></span>
+        </div>
+        <p class="res-note" id="resNote"></p>
+
+        <button class="btn btn-primary" id="againBtn" type="button">
+          <span class="btn-label">다시 출격</span><span class="btn-sub">같은 드래곤으로</span>
+        </button>
+        <button class="btn btn-ghost" id="homeBtn" type="button">
+          <span class="btn-label">홈으로</span><span class="btn-sub">강화하고 다시 오기</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------- hatch -->
+    <div class="hatch" id="hatch" role="dialog" aria-modal="true" aria-hidden="true">
+      <div class="hatch-box">
+        <div class="hatch-bar">
+          <span class="hatch-step" id="hatchStep"></span>
+          <button id="hatchClose" class="icon-btn close" type="button" aria-label="부화 화면 닫기">✕</button>
+        </div>
+
+        <div class="hatch-stage" id="hatchStage">
+          <div class="egg-wrap" id="eggWrap" role="button" tabindex="0" aria-label="알 부화시키기">
+            <div class="egg-glow" aria-hidden="true"></div>
+            <img id="hatchEggImg" alt="부화를 기다리는 알" draggable="false" />
+            <svg class="egg-cracks" viewBox="0 0 200 240" aria-hidden="true">
+              <path class="crack c1" d="M100 18 L86 62 L106 84 L88 122" />
+              <path class="crack c2" d="M100 18 L118 58 L98 92 L118 126" />
+              <path class="crack c3" d="M60 96 L86 62 L70 40" />
+              <path class="crack c4" d="M140 100 L118 58 L138 34" />
+            </svg>
+            <div class="egg-rays" aria-hidden="true"></div>
+          </div>
+          <h2 class="hatch-title" id="hatchTitle">알이 흔들리고 있어요…</h2>
+          <p class="hatch-sub" id="hatchSub">톡톡 두드리면 곧 부화해요</p>
+          <button id="hatchBtn" class="btn btn-primary hatch-btn" type="button">
+            <span class="btn-label">알 깨기!</span><span class="btn-sub">톡톡, 두드려 보세요</span>
+          </button>
+        </div>
+
+        <div class="reveal-wrap" id="revealWrap" hidden>
+          <div id="revealCard"></div>
+          <div class="reveal-actions">
+            <button id="nextHatch" class="btn btn-secondary" type="button" hidden>
+              <span class="btn-label">다음 알</span><span class="btn-sub" id="nextHatchSub"></span>
+            </button>
+            <button id="equipNew" class="btn btn-primary" type="button">
+              <span class="btn-label">출격 드래곤으로</span><span class="btn-sub">바로 전장에</span>
+            </button>
+          </div>
+          <button id="revealClose" class="btn btn-ghost wide" type="button">
+            <span class="btn-label">닫기</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------ detail -->
+    <div class="detail" id="detail" role="dialog" aria-modal="true" aria-hidden="true">
+      <div class="detail-box" id="detailBox"></div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  </body>
+</html>
