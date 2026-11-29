@@ -188,7 +188,9 @@ export function computeStats(dragon, { perms = {}, run = null } = {}) {
     crit: Math.min(0.85, meta.base.crit + critBonus),
     critMul: 1.9 + (dragon.rarity === 'legendary' ? 0.25 : 0),
     speed: meta.base.speed * (1 + moveBonus),
-    magnet: 3.0 * (1 + perm('magnet', PERM_UPGRADES_UNIT.magnet) + lv('magnet') * 0.35),
+    // the overhead battlefield is ~1.5× wider on screen than the old quarter
+    // view, so the base pickup magnet reaches a little further in world units
+    magnet: 4.2 * (1 + perm('magnet', PERM_UPGRADES_UNIT.magnet) + lv('magnet') * 0.35),
     skillMult: 1 + skillBonus,
     skillRadius: 1 + lv('skillSize') * 0.18,
     skillCd: Math.max(0.45, 1 - lv('cdr') * 0.08),

@@ -12,7 +12,17 @@ import { computeStats, ELEMENTS } from './stats.js';
 import { rollCards, xpForLevel, UPGRADE_BY_ID } from './upgrades.js';
 
 const FOV = 45;
-const VIEW_H = 13.6;
+// Survivor.io-style overhead camera: 76° above the ground plane (14° off
+// straight down) so the battlefield reads as a wide map seen from above while
+// the 3D dragons and monsters keep their depth, shadows and front details.
+const CAM_PITCH = 76;
+// Minimum ground area kept on screen: a wide battlefield with tiny units.
+const VIEW_W = 9.2;
+const VIEW_H_MIN = 15;
+const PLAYER_SCALE = 0.62;
+const ENEMY_SCALE = 0.55;
+const BOSS_SCALE = 0.62;
+const HERO_RADIUS = 0.5;
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -25,7 +35,7 @@ const dist2 = (ax, az, bx, bz) => {
 const RUN_TIME = 165; // final boss spawns here; killing it wins
 const BOSS_TIMES = [55, 110, 165];
 const BOSS_KINDS = ['goblin-king', 'bone-knight', 'magma-golem'];
-const MAX_ENEMIES = 170;
+const MAX_ENEMIES = 190;
 
 /** Basic attack behaviour per element. */
 const BASIC = {
@@ -45,11 +55,28 @@ function groundTexture(aniso = 4) {
   c.width = c.height = s;
   const x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, s, s);
-  g.addColorStop(0, '#0e0a1d');
-  g.addColorStop(0.5, '#12102a');
-  g.addColorStop(1, '#0b0819');
+  g.addColorStop(0, '#232043');
+  g.addColorStop(0.5, '#2a2650');
+  g.addColorStop(1, '#211d3e');
   x.fillStyle = g;
   x.fillRect(0, 0, s, s);
+
+  // flagstone grid, like the tiled street in 탕탕특공대: it gives the overhead
+  // camera a sense of scale and makes movement readable at the small unit size
+  const cells = 8;
+  const step = s / cells;
+  x.strokeStyle = 'rgba(150,140,215,0.16)';
+  x.lineWidth = 2;
+  for (let i = 0; i <= cells; i++) {
+    x.beginPath();
+    x.moveTo(i * step, 0);
+    x.lineTo(i * step, s);
+    x.stroke();
+    x.beginPath();
+    x.moveTo(0, i * step);
+    x.lineTo(s, i * step);
+    x.stroke();
+  }
 
   // draw at the 3x3 wrapped offsets so nothing is clipped at a tile edge
   const wrap = (fx, fy, draw) => {
@@ -173,7 +200,7 @@ export class Arena {
         powerPreference: 'high-performance',
       });
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      this.renderer.setClearColor(0x0a0714, 1);
+      this.renderer.setClearColor(0x12102a, 1);
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.ok = true;
     } catch (e) {
@@ -183,19 +210,20 @@ export class Arena {
     }
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0a0714);
-    this.scene.fog = new THREE.Fog(0x0a0714, 20, 40);
-    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 160);
+    this.scene.background = new THREE.Color(0x12102a);
+    // the overhead camera sits ~24 units up, so fog only softens the far edge
+    this.scene.fog = new THREE.Fog(0x12102a, 60, 140);
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 200);
     this.camOffset = new THREE.Vector3(0, 13, 10);
     this.camLook = new THREE.Vector3();
     this.camShake = 0;
 
-    const hemi = new THREE.HemisphereLight(0xbfb0ff, 0x0b0716, 1.05);
+    const hemi = new THREE.HemisphereLight(0xbfb0ff, 0x1a1530, 1.45);
     this.scene.add(hemi);
-    const key = new THREE.DirectionalLight(0xfff0e0, 1.45);
+    const key = new THREE.DirectionalLight(0xfff0e0, 1.85);
     key.position.set(9, 18, 7);
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x7a5cff, 0.7);
+    const rim = new THREE.DirectionalLight(0x7a5cff, 0.9);
     rim.position.set(-8, 10, -10);
     this.scene.add(rim);
 
@@ -220,7 +248,7 @@ export class Arena {
   /* -------------------------------------------------------------- build -- */
 
   buildHero() {
-    this.hero3d = buildDragon3D(this.dragon, { scale: 1.12 });
+    this.hero3d = buildDragon3D(this.dragon, { scale: 1.12 * PLAYER_SCALE });
     this.scene.add(this.hero3d.group);
     this.hero = {
       x: 0,
@@ -231,15 +259,35 @@ export class Arena {
       invuln: 0,
       hurtFlash: 0,
     };
-    // blob shadow
+    // blob shadow (kept proportional to the shrunken dragon)
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.62, 20),
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false })
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.02;
+    shadow.scale.setScalar(PLAYER_SCALE);
     this.heroShadow = shadow;
     this.scene.add(shadow);
+
+    // soft element-coloured glow under the dragon: at the small overhead scale
+    // it keeps the player readable inside a swarm of monsters
+    const glow = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 2.6),
+      new THREE.MeshBasicMaterial({
+        map: radialTexture(),
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.y = 0.03;
+    this.heroGlow = glow;
+    this.scene.add(glow);
 
     // persistent fire-style aura ring (shown only for aura skills)
     const auraRing = new THREE.Mesh(
@@ -272,7 +320,8 @@ export class Arena {
         side: THREE.DoubleSide,
       })
     );
-    this.shieldMesh.position.y = 1.0;
+    this.shieldMesh.position.y = 1.0 * PLAYER_SCALE;
+    this.shieldMesh.scale.setScalar(PLAYER_SCALE);
     this.scene.add(this.shieldMesh);
   }
 
@@ -515,9 +564,12 @@ export class Arena {
     const h = Math.max(1, Math.round(rect.height || window.innerHeight));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    const viewH = this.camera.aspect > 1 ? Math.max(VIEW_H, 13 / this.camera.aspect) : VIEW_H;
-    const D = viewH / (2 * Math.tan((FOV * Math.PI) / 360));
-    this.camOffset.set(0, Math.sin((38 * Math.PI) / 180) * D, Math.cos((38 * Math.PI) / 180) * D);
+    // keep a wide (portrait) / tall (landscape) patch of ground on screen:
+    // the units stay small but the battlefield overview stays generous
+    const viewW = Math.max(VIEW_W, VIEW_H_MIN * this.camera.aspect);
+    const D = viewW / (2 * Math.tan((FOV * Math.PI) / 360) * this.camera.aspect);
+    const pitch = (CAM_PITCH * Math.PI) / 180;
+    this.camOffset.set(0, Math.sin(pitch) * D, Math.cos(pitch) * D);
     this.camera.updateProjectionMatrix();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.overlay.width = Math.round(w * dpr);
@@ -527,6 +579,75 @@ export class Arena {
     this.vw = w;
     this.vh = h;
     this.odpr = dpr;
+    this.placeCamera();
+  }
+
+  /** Put the camera on its fixed overhead orbit over the hero (no shake). */
+  placeCamera() {
+    if (!this.ok) return;
+    const t = this.hero || { x: 0, z: 0 };
+    this.camera.position.set(t.x + this.camOffset.x, this.camOffset.y, t.z + this.camOffset.z);
+    this.camLook.set(t.x, 0, t.z);
+    this.camera.lookAt(this.camLook);
+    this.camera.updateMatrixWorld();
+  }
+
+  /**
+   * Visible ground rectangle for the current camera and viewport: the frustum
+   * corners projected onto y = 0. Everything outside it is off-screen, so
+   * enemies spawned beyond it walk in from the edge of the screen.
+   */
+  viewBounds(pad = 0) {
+    const cam = this.camera;
+    const p = cam.position;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < 9; i++) {
+      v.set((i % 3) - 1, Math.floor(i / 3) - 1, 0.5).unproject(cam);
+      const dy = v.y - p.y;
+      if (dy > -1e-4) continue;
+      const t = -p.y / dy;
+      const gx = p.x + (v.x - p.x) * t;
+      const gz = p.z + (v.z - p.z) * t;
+      if (gx < minX) minX = gx;
+      if (gx > maxX) maxX = gx;
+      if (gz < minZ) minZ = gz;
+      if (gz > maxZ) maxZ = gz;
+    }
+    return {
+      minX: minX - pad,
+      maxX: maxX + pad,
+      minZ: minZ - pad,
+      maxZ: maxZ + pad,
+      cx: (minX + maxX) / 2,
+      cz: (minZ + maxZ) / 2,
+      w: maxX - minX,
+      h: maxZ - minZ,
+    };
+  }
+
+  /** Screen position (NDC, -1..1) of a world point — used by the tests. */
+  ndcOf(x, y, z) {
+    return new THREE.Vector3(x, y, z).project(this.camera);
+  }
+
+  /** A point just outside the visible ground rectangle (spawn ring). */
+  offscreenPoint(margin = 0.8, spread = 2.2) {
+    const b = this.viewBounds();
+    const spanX = Math.max(0.001, b.maxX - b.minX);
+    const spanZ = Math.max(0.001, b.maxZ - b.minZ);
+    let r = this.rng() * 2 * (spanX + spanZ);
+    const out = margin + this.rng() * spread;
+    if (r < spanX) return { x: b.minX + r, z: b.minZ - out };
+    r -= spanX;
+    if (r < spanX) return { x: b.minX + r, z: b.maxZ + out };
+    r -= spanX;
+    if (r < spanZ) return { x: b.maxX + out, z: b.minZ + r };
+    r -= spanZ;
+    return { x: b.minX - out, z: b.minZ + Math.min(r, spanZ) };
   }
 
   bindInput() {
@@ -725,7 +846,7 @@ export class Arena {
     // ---- spawns
     if (this.time < RUN_TIME) {
       this.spawnCd -= dt;
-      const interval = clamp(0.78 - this.time * 0.0045, 0.16, 0.78);
+      const interval = clamp(0.6 - this.time * 0.004, 0.13, 0.6);
       if (this.spawnCd <= 0) {
         this.spawnWave();
         this.spawnCd = interval;
@@ -748,6 +869,8 @@ export class Arena {
     // ---- hero visual
     this.hero3d.group.position.set(this.hero.x, 0, this.hero.z);
     this.heroShadow.position.set(this.hero.x, 0.02, this.hero.z);
+    this.heroGlow.position.set(this.hero.x, 0.03, this.hero.z);
+    this.heroGlow.material.color.setHex(parseInt(this.stats.elementMeta.color.slice(1), 16));
     const moving = Math.min(1, Math.hypot(this.moveX, this.moveZ));
     this.hero3d.update(dt, {
       moving,
@@ -769,7 +892,7 @@ export class Arena {
     } else {
       this.auraRing.material.opacity = 0;
     }
-    this.shieldMesh.position.set(this.hero.x, 1.0, this.hero.z);
+    this.shieldMesh.position.set(this.hero.x, 1.0 * PLAYER_SCALE, this.hero.z);
     this.shieldMesh.material.opacity = this.shield > 0 ? 0.16 + Math.sin(this.time * 6) * 0.05 : 0;
     this.shieldMesh.material.color.setHex(parseInt(this.stats.elementMeta.color.slice(1), 16));
 
@@ -1047,7 +1170,7 @@ export class Arena {
     if (t > 50) pool.push(['skeleton', 0.8]);
     if (t > 85) pool.push(['golem', 0.18]);
     if (t > 120) pool.push(['golem', 0.3], ['skeleton', 1]);
-    const count = t > 100 ? 3 : t > 30 ? 2 : 1;
+    const count = t > 100 ? 5 : t > 30 ? 4 : 3;
     for (let i = 0; i < count; i++) {
       const total = pool.reduce((s, p) => s + p[1], 0);
       let r = this.rng() * total;
@@ -1068,8 +1191,10 @@ export class Arena {
     const def = ENEMY_TYPES[type];
     if (!def) return null;
     const scale = 1 + this.time / 70;
-    const a = this.rng() * TAU;
-    const dist = 4.8 + this.rng() * 2.8;
+    // spawn on the ring just outside the camera's visible ground rectangle:
+    // monsters walk in from beyond the screen edge, never pop in on it
+    this.placeCamera();
+    const spot = this.offscreenPoint(0.9, 2.4);
     const slot = this.enemies.find((e) => !e.active);
     const e = slot || {};
     e.active = true;
@@ -1078,15 +1203,15 @@ export class Arena {
     e.elite = !!def.elite;
     e.boss = false;
     e.fly = !!def.fly;
-    e.x = this.hero.x + Math.cos(a) * dist;
-    e.z = this.hero.z + Math.sin(a) * dist;
+    e.x = spot.x;
+    e.z = spot.z;
     // flyers come over the top instead of through the ground
     e.y = def.y || 0;
     e.hp = def.hp * scopeHp(this.time) * (def.elite ? 1 + this.time / 120 : 1);
     e.maxHp = e.hp;
     e.speed = def.speed * (1 + Math.min(0.35, this.time / 400));
     e.dmg = def.dmg * (1 + this.time / 200);
-    e.radius = def.radius;
+    e.radius = def.radius * ENEMY_SCALE;
     e.flash = 0;
     e.slowT = 0;
     e.burnT = 0;
@@ -1103,21 +1228,26 @@ export class Arena {
   spawnBoss(kind) {
     const def = BOSSES[kind];
     const group = buildBoss(kind);
-    group.position.set(this.hero.x + 8, 0, this.hero.z + 8);
+    // bosses also enter from beyond the screen edge, a little further out so
+    // the arrival reads as an approach rather than a pop-in
+    this.placeCamera();
+    const spot = this.offscreenPoint(2.5, 3.5);
+    group.scale.setScalar(BOSS_SCALE);
+    group.position.set(spot.x, 0, spot.z);
     this.scene.add(group);
     this.boss = {
       boss: true,
       kind,
       type: null,
       group,
-      x: this.hero.x + 8,
-      z: this.hero.z + 8,
+      x: spot.x,
+      z: spot.z,
       hp: 180 * def.hpMul * (1 + this.time / 150),
       maxHp: 0,
       speed: 1.25,
       dmg: def.dmg,
-      radius: def.radius,
-      height: def.height,
+      radius: def.radius * BOSS_SCALE,
+      height: def.height * BOSS_SCALE,
       flash: 0,
       slowT: 0,
       burnT: 0,
@@ -1162,7 +1292,7 @@ export class Arena {
         }
       }
       // contact with player handled by distance below
-      const reach = e.radius + 0.62;
+      const reach = e.radius + HERO_RADIUS;
       if (d > reach) {
         e.x += (dx / d) * sp * dt;
         e.z += (dz / d) * sp * dt;
@@ -1197,11 +1327,12 @@ export class Arena {
       const list = byType[type].slice(0, ENEMY_TYPES[type].cap);
       mesh.count = list.length;
       list.forEach((e, i) => {
-        const hover = e.fly ? 0.9 + Math.sin(e.bob) * 0.12 : 0;
+        const hover = e.fly ? (0.9 + Math.sin(e.bob) * 0.12) * ENEMY_SCALE : 0;
         dummy.position.set(e.x, hover + ENEMY_TYPES[type].y * 0, e.z);
         dummy.rotation.set(0, Math.atan2(this.hero.x - e.x, this.hero.z - e.z), 0);
         const sq = e.flash > 0 ? 1.12 : 1;
-        dummy.scale.set(e.scale * sq, e.scale / sq, e.scale * sq);
+        const s = e.scale * ENEMY_SCALE;
+        dummy.scale.set(s * sq, s / sq, s * sq);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
         const c = e.flash > 0 ? 2.4 : 1;
@@ -1223,7 +1354,7 @@ export class Arena {
     if (shadowIdx < maxShadow) {
       dummy.position.set(this.hero.x, 0.02, this.hero.z);
       dummy.rotation.set(-Math.PI / 2, 0, 0);
-      dummy.scale.setScalar(1.1);
+      dummy.scale.setScalar(1.1 * PLAYER_SCALE);
       dummy.updateMatrix();
       this.shadowMesh.setMatrixAt(shadowIdx, dummy.matrix);
       shadowIdx++;
@@ -1331,7 +1462,7 @@ export class Arena {
       const p = this.projectiles[i];
       dummy.position.set(p.x, p.y, p.z);
       const pulse = 1 + Math.sin(this.time * 20 + i) * 0.12;
-      dummy.scale.setScalar(p.r * 1.55 * pulse);
+      dummy.scale.setScalar(p.r * 1.0 * pulse);
       dummy.rotation.set(0, this.time * 6 + i, 0);
       dummy.updateMatrix();
       this.projMesh.setMatrixAt(i, dummy.matrix);
@@ -1367,7 +1498,7 @@ export class Arena {
     const d = Math.hypot(dx, dz) || 1;
     const sp = b.speed * (b.slowT > 0 ? 0.5 : 1);
     if (b.slowT > 0) b.slowT -= dt;
-    if (d > b.radius + 0.7) {
+    if (d > b.radius + HERO_RADIUS) {
       b.x += (dx / d) * sp * dt;
       b.z += (dz / d) * sp * dt;
     } else if (this.hero.invuln <= 0) {
@@ -1413,7 +1544,7 @@ export class Arena {
       b.life -= dt;
       b.x += b.vx * dt;
       b.z += b.vz * dt;
-      if (dist2(b.x, b.z, this.hero.x, this.hero.z) < (b.r + 0.6) ** 2) {
+      if (dist2(b.x, b.z, this.hero.x, this.hero.z) < (b.r + HERO_RADIUS) ** 2) {
         this.damageHero(b.dmg);
         b.life = 0;
       }
@@ -1425,8 +1556,8 @@ export class Arena {
     this.bulletMesh.count = n;
     for (let i = 0; i < n; i++) {
       const b = this.bullets[i];
-      dummy.position.set(b.x, 0.9, b.z);
-      dummy.scale.setScalar(b.r * 2.4);
+      dummy.position.set(b.x, 0.9 * ENEMY_SCALE, b.z);
+      dummy.scale.setScalar(b.r * 1.6);
       dummy.rotation.set(0, this.time * 8 + i, 0);
       dummy.updateMatrix();
       this.bulletMesh.setMatrixAt(i, dummy.matrix);
@@ -1451,16 +1582,16 @@ export class Arena {
         g.x += (dx / d) * pull * dt;
         g.z += (dz / d) * pull * dt;
       }
-      if (d < 0.7) {
+      if (d < 0.45) {
         this.addXp(g.value);
         this.spark(g.x, 0.8, g.z, this.stats.element, 2);
         this.sfx?.pickup?.();
         continue;
       }
       if (n < 320) {
-        dummy.position.set(g.x, 0.42 + Math.sin(g.t * 4 + g.x) * 0.08, g.z);
+        dummy.position.set(g.x, 0.34 + Math.sin(g.t * 4 + g.x) * 0.06, g.z);
         dummy.rotation.set(0, g.t * 2.4, 0);
-        dummy.scale.setScalar(g.value >= 5 ? 0.22 : g.value >= 2 ? 0.17 : 0.13);
+        dummy.scale.setScalar(g.value >= 5 ? 0.17 : g.value >= 2 ? 0.13 : 0.1);
         dummy.updateMatrix();
         this.gemMesh.setMatrixAt(n, dummy.matrix);
         const c = g.value >= 5 ? 0xffd35c : g.value >= 2 ? 0x8fe6ff : 0x9ff5dc;
@@ -1745,18 +1876,15 @@ export class Arena {
 
   render(dt = 0.016) {
     if (!this.ok) return;
-    const target = this.hero;
     const shake = this.camShake;
     if (shake > 0) this.camShake = Math.max(0, shake - dt * 1.6);
-    const sx = (this.rng() - 0.5) * shake * 0.6;
-    const sz = (this.rng() - 0.5) * shake * 0.6;
-    this.camLook.set(target.x, 1.0, target.z - 2.2);
-    this.camera.position.set(
-      target.x + this.camOffset.x + sx,
-      this.camOffset.y,
-      target.z + this.camOffset.z + sz
-    );
-    this.camera.lookAt(this.camLook);
+    this.placeCamera();
+    if (shake > 0) {
+      const sx = (this.rng() - 0.5) * shake * 1.0;
+      const sz = (this.rng() - 0.5) * shake * 1.0;
+      this.camera.position.x += sx;
+      this.camera.position.z += sz;
+    }
     this.renderer.render(this.scene, this.camera);
     this.renderOverlay(dt);
   }

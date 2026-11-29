@@ -292,11 +292,11 @@ export function buildBoss(kind) {
 /* ---------------------------------------------------------------- table -- */
 
 export const ENEMY_TYPES = {
-  slime: { name: '슬라임', geo: slimeGeo, hp: 18, speed: 1.5, dmg: 7, xp: 1, gold: 1, radius: 0.42, cap: 40, y: 0.0 },
-  goblin: { name: '고블린', geo: goblinGeo, hp: 30, speed: 2.2, dmg: 9, xp: 2, gold: 2, radius: 0.38, cap: 34, y: 0.0 },
-  bat: { name: '박쥐', geo: batGeo, hp: 16, speed: 3.1, dmg: 6, xp: 1, gold: 1, radius: 0.3, cap: 28, y: 1.1, fly: true },
-  skeleton: { name: '해골 병사', geo: skeletonGeo, hp: 46, speed: 1.9, dmg: 11, xp: 3, gold: 3, radius: 0.36, cap: 26, y: 0.0 },
-  golem: { name: '엘리트 골렘', geo: golemGeo, hp: 190, speed: 1.15, dmg: 17, xp: 9, gold: 9, radius: 0.62, cap: 10, y: 0.0, elite: true },
+  slime: { name: '슬라임', geo: slimeGeo, hp: 18, speed: 1.5, dmg: 7, xp: 1, gold: 1, radius: 0.42, cap: 54, y: 0.0 },
+  goblin: { name: '고블린', geo: goblinGeo, hp: 30, speed: 2.2, dmg: 9, xp: 2, gold: 2, radius: 0.38, cap: 46, y: 0.0 },
+  bat: { name: '박쥐', geo: batGeo, hp: 16, speed: 3.1, dmg: 6, xp: 1, gold: 1, radius: 0.3, cap: 38, y: 1.1, fly: true },
+  skeleton: { name: '해골 병사', geo: skeletonGeo, hp: 46, speed: 1.9, dmg: 11, xp: 3, gold: 3, radius: 0.36, cap: 34, y: 0.0 },
+  golem: { name: '엘리트 골렘', geo: golemGeo, hp: 190, speed: 1.15, dmg: 17, xp: 9, gold: 9, radius: 0.62, cap: 14, y: 0.0, elite: true },
 };
 
 export const BOSSES = {

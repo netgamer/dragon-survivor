@@ -85,20 +85,22 @@ const spawnCrowd = async (page) => {
     A.dev.setTime(52);
     A.dev.setHp(78);
     const list = [
-      ['slime', 1.9, -1.4],
-      ['slime', -1.6, -2.0],
-      ['slime', 2.4, 1.1],
-      ['goblin', 2.6, -0.2],
-      ['goblin', -2.4, 0.6],
-      ['goblin', -3.1, -0.9],
-      ['bat', -1.2, -3.0],
-      ['bat', 1.2, -2.6],
-      ['skeleton', 1.2, 2.0],
-      ['skeleton', -2.6, -1.6],
-      ['skeleton', 2.9, 1.9],
-      ['slime', 0.4, 2.6],
-      ['slime', -0.8, 2.9],
-      ['golem', -3.3, 1.6],
+      ['slime', 3.0, -2.4],
+      ['slime', -2.6, -3.4],
+      ['slime', 3.9, 1.9],
+      ['goblin', 4.2, -0.4],
+      ['goblin', -3.9, 1.1],
+      ['goblin', -4.8, -1.5],
+      ['bat', -2.0, -5.0],
+      ['bat', 2.0, -4.4],
+      ['skeleton', 1.9, 3.4],
+      ['skeleton', -4.1, -2.7],
+      ['skeleton', 4.6, 3.2],
+      ['slime', 0.7, 4.4],
+      ['slime', -1.3, 4.9],
+      ['golem', -5.2, 2.7],
+      ['slime', 5.4, -3.6],
+      ['slime', -0.9, -5.8],
     ];
     for (const [t, x, z] of list) A.dev.spawnEnemyAt(t, x, z);
   });
@@ -165,6 +167,24 @@ await shot({
     await page.mouse.down();
     await page.mouse.move(198, 678, { steps: 6 });
     await page.waitForTimeout(620);
+  },
+});
+
+await shot({
+  name: 'overhead',
+  file: 'shots/09-overhead.png',
+  dpr: 2,
+  seed: SEED,
+  run: async (page) => {
+    await page.evaluate(() => window.__dragonSurvivor.startBattle());
+    await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.3, null, { timeout: 20000 });
+    await page.evaluate(() => {
+      window.__dragonSurvivor.dev.setTimeScale(2.4);
+      window.__dragonSurvivor.dev.setHp(99999);
+    });
+    await page.waitForTimeout(8000);
+    await page.evaluate(() => window.__dragonSurvivor.dev.setTimeScale(1));
+    await page.waitForTimeout(300);
   },
 });
 

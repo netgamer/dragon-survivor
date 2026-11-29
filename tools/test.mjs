@@ -371,7 +371,127 @@ await phase('모바일 — 알 뽑기 · 부화 · 출격 교체 · 도감', MOB
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
 });
 
-/* --------------------------------------------------------- 7. persistence -- */
+/* ------------------------------------------- 7. overhead view & spawn ring -- */
+await phase('모바일 — 탑다운 시점 · 소형 유닛 · 화면 밖 적 스폰', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  await startBattle(page);
+
+  const cam = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    const dir = a.camLook.clone().sub(a.camera.position).normalize();
+    const pitch = (Math.atan2(-dir.y, Math.hypot(dir.x, dir.z)) * 180) / Math.PI;
+    const b = a.viewBounds();
+    return {
+      pitch,
+      b: { w: b.w, h: b.h, minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ },
+      heroScale: a.hero3d.group.scale.x,
+      aspect: a.camera.aspect,
+      heroX: a.hero.x,
+      heroZ: a.hero.z,
+    };
+  });
+  ok(cam.pitch >= 70 && cam.pitch <= 88, `탑다운 시점 (지면 기준 ${cam.pitch.toFixed(1)}° / 수직에서 ${(90 - cam.pitch).toFixed(1)}°)`);
+  ok(cam.heroScale >= 0.45 && cam.heroScale <= 0.8, `드래곤 메시 축소 (${cam.heroScale.toFixed(2)}×)`);
+  ok(cam.b.w >= 8 && cam.b.h >= 16 && cam.b.w < cam.b.h, `세로 화면 시야 ${cam.b.w.toFixed(1)}×${cam.b.h.toFixed(1)} 단위`);
+
+  const dirTest = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    const c = a.ndcOf(a.hero.x, 0.3, a.hero.z);
+    const up = a.ndcOf(a.hero.x, 0.3, a.hero.z - 2);
+    const right = a.ndcOf(a.hero.x + 2, 0.3, a.hero.z);
+    return { c: [c.x, c.y], up: [up.x, up.y], right: [right.x, right.y] };
+  });
+  ok(dirTest.up[1] > dirTest.c[1] + 0.1, '위로 미는 조이스틱 = 화면 위(-z)');
+  ok(dirTest.right[0] > dirTest.c[0] + 0.1, '오른쪽 조이스틱 = 화면 오른쪽(+x)');
+
+  const spawn = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.timeScale = 0;
+    a.enemies.forEach((e) => (e.active = false));
+    const res = { total: 0, outside: 0, onScreen: 0, maxRadius: 0, samples: [] };
+    const spots = [
+      [0, 0],
+      [40, 20],
+      [-50, -45],
+      [0, -55],
+      [55, 55],
+    ];
+    for (const [hx, hz] of spots) {
+      a.hero.x = hx;
+      a.hero.z = hz;
+      a.placeCamera();
+      const b = a.viewBounds();
+      for (let i = 0; i < 14; i++) {
+        const e = a.spawnEnemy(i % 3 === 0 ? 'goblin' : i % 5 === 0 ? 'bat' : 'slime');
+        if (!e) continue;
+        const inRect = e.x > b.minX && e.x < b.maxX && e.z > b.minZ && e.z < b.maxZ;
+        const p = a.ndcOf(e.x, 0.3, e.z);
+        const onScreen = Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1;
+        res.total++;
+        if (!inRect && !onScreen) res.outside++;
+        if (onScreen) res.onScreen++;
+        res.maxRadius = Math.max(res.maxRadius, e.radius);
+        if (res.samples.length < 3) {
+          res.samples.push({ x: +e.x.toFixed(1), z: +e.z.toFixed(1), ndc: [+p.x.toFixed(2), +p.y.toFixed(2)] });
+        }
+      }
+    }
+    a.hero.x = 0;
+    a.hero.z = 0;
+    a.enemies.forEach((e) => (e.active = false));
+    return res;
+  });
+  ok(
+    spawn.total >= 60 && spawn.outside === spawn.total && spawn.onScreen === 0,
+    `새 적 ${spawn.total}마리 전부 화면 밖에서 등장 (화면 안 ${spawn.onScreen})`
+  );
+  ok(spawn.maxRadius <= 0.3, `몹 히트박스 축소 (최대 반지름 ${spawn.maxRadius.toFixed(2)})`);
+
+  const boss = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.spawnBoss('goblin-king');
+    const b = a.boss;
+    const p = a.ndcOf(b.x, 1, b.z);
+    const onScreen = Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1;
+    const out = { onScreen, radius: b.radius, scale: b.group.scale.x, ndc: [+p.x.toFixed(2), +p.y.toFixed(2)] };
+    b.alive = false;
+    a.scene.remove(b.group);
+    a.boss = null;
+    return out;
+  });
+  ok(!boss.onScreen, `보스도 화면 밖에서 등장 (ndc ${boss.ndc.join(', ')})`);
+  ok(boss.radius <= 0.95 && boss.scale <= 0.7, `보스 축소 (반지름 ${boss.radius.toFixed(2)} / ${boss.scale}×)`);
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ------------------------------------ 8. landscape keeps the overhead ring -- */
+await phase('데스크톱 1280×900 — 가로 화면 시야 · 화면 밖 스폰', DESKTOP, async ({ page, errors, goto }) => {
+  await goto();
+  await startBattle(page);
+  const r = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.timeScale = 0;
+    a.enemies.forEach((e) => (e.active = false));
+    const b = a.viewBounds();
+    let total = 0;
+    let outside = 0;
+    for (let i = 0; i < 30; i++) {
+      const e = a.spawnEnemy('slime');
+      if (!e) continue;
+      total++;
+      const p = a.ndcOf(e.x, 0.3, e.z);
+      const inRect = e.x > b.minX && e.x < b.maxX && e.z > b.minZ && e.z < b.maxZ;
+      if (!inRect && !(Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1)) outside++;
+    }
+    a.enemies.forEach((e) => (e.active = false));
+    return { w: b.w, h: b.h, total, outside, aspect: a.camera.aspect };
+  });
+  ok(r.w > 18 && r.h >= 13, `가로 화면 시야 ${r.w.toFixed(1)}×${r.h.toFixed(1)} 단위 (aspect ${r.aspect.toFixed(2)})`);
+  ok(r.total === 30 && r.outside === 30, `가로 화면에서도 적 ${r.total ?? 0}마리 모두 화면 밖`);
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* --------------------------------------------------------- 9. persistence -- */
 await phase(
   '모바일 — 새로고침 후 저장 복원',
   MOBILE,
