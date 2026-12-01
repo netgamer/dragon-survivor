@@ -104,6 +104,8 @@ npm run shots      # shots/ 에 스크린샷 생성
 | `shots/07-hatch.png` | 전설 드래곤 부화 연출 |
 | `shots/08-result.png` | 전투 결과 |
 | `shots/elem-sheet2.png` | 속성 8종 3D 드래곤 비교 |
+| `shots/ad-gacha-free-pull.png` | 알 뽑기 — "광고 보고 무료 알 뽑기" (앱인토스) |
+| `shots/ad-defeat-revive.png` | 패배 화면 — "광고 보고 부활 (1회)" (앱인토스) |
 
 ## 앱인토스(Apps in Toss) 미니앱
 
