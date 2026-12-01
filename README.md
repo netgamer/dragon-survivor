@@ -62,14 +62,19 @@
 ```bash
 npm install
 npm run dev        # http://localhost:5175
-npm run build      # dist/ + .nojekyll
+npm run build:web  # 웹 빌드만: dist/ + .nojekyll (GitHub Pages)
+npm run build:ait  # 웹 빌드 + 앱인토스 번들: dragon-survivor.ait
+npm run build      # build:ait 와 동일
 npm run preview    # 빌드 결과 미리보기(4174)
 ```
+
+> `ait build`(앱인토스 CLI)는 **Node 24 이상**이 필요합니다.
 
 ## 테스트
 
 ```bash
-npm test           # 헤드리스 Chromium E2E (모바일 390×844 + 데스크톱)
+npm test           # 리워드 광고 유닛 체크 + 헤드리스 Chromium E2E (모바일 390×844 + 데스크톱)
+npm run test:ads   # 리워드 광고 유닛 체크만
 npm run shots      # shots/ 에 스크린샷 생성
 ```
 
@@ -82,6 +87,7 @@ npm run shots      # shots/ 에 스크린샷 생성
 5. 영구 강화 구매와 전투 스탯 반영
 6. 알 뽑기 → 부화 → 새 드래곤 출격 교체 → 도감 반영
 7. 새로고침 후 localStorage 복원
+8. 앱인토스 리워드 광고 — 웹 폴백(버튼 숨김·오류 0), 광고를 닫기만 하면 무보상, 리워드 시 무료 알 1개(젬 차감 없음), 패배 시 부활 1회(HP 가득 + 무적 + 전장 재개), 부활을 건너뛰어도 보상 정산
 
 > 이 저장소의 테스트는 소프트웨어 WebGL(SwiftShader) 환경에서도 돌도록 페이즈마다 새 브라우저를 띄웁니다.
 
@@ -98,6 +104,42 @@ npm run shots      # shots/ 에 스크린샷 생성
 | `shots/07-hatch.png` | 전설 드래곤 부화 연출 |
 | `shots/08-result.png` | 전투 결과 |
 | `shots/elem-sheet2.png` | 속성 8종 3D 드래곤 비교 |
+
+## 앱인토스(Apps in Toss) 미니앱
+
+토스 앱 안에서 돌아가는 미니앱 번들(`dragon-survivor.ait`)을 함께 빌드합니다.
+
+| 항목 | 값 |
+| --- | --- |
+| 앱 이름 (`appName`) | **`dragon-survivor`** — 앱인토스 콘솔에 등록하는 앱 이름과 같아야 합니다 |
+| 설정 파일 | `apps-in-toss.config.ts` (SDK 3.x, `webBundleDir: "dist"`) |
+| WebView 설정 | `bounces:false`, `pullToRefreshEnabled:false`, `overScrollMode:'never'`, `allowsBackForwardNavigationGestures:false` (게임용) |
+| 권한 | 없음 (`permissions: []`) |
+| 번들 | `dragon-survivor.ait` (약 4.8MB · 압축 해제 `dist/` 약 5.8MB, 제한 100MB 이내) |
+
+### 인앱 광고 (인앱 광고 2.0 ver2)
+
+`src/toss/ads.js`가 `loadFullScreenAd` / `showFullScreenAd`를 감싸고 있습니다.
+
+- 광고 그룹 ID는 한 곳에서 관리합니다: 기본값은 테스트용 `ait-ad-test-rewarded-id`, 운영 ID는 빌드 시 환경변수로 교체
+  ```bash
+  VITE_AIT_REWARDED_AD_ID=<콘솔에서 발급한 보상형 광고 그룹 ID> npm run build:ait
+  ```
+- `load → show → 다음 load` 순서로 화면 진입 시 미리 로드합니다(알 뽑기 탭·전투 시작·결과 화면).
+- 광고가 뜨기 전에 사운드를 멈추고(`pauseForAd`), `dismissed`/`failedToShow` 뒤에 복구합니다.
+- 보상은 **`userEarnedReward` 이벤트에서만** 지급합니다. `dismissed`만으로는 지급하지 않습니다.
+- 노출 위치 2곳
+  1. **패배 화면 — 📺 광고 보고 부활 (1회)**: HP 가득 + 3초 무적으로 그 판을 이어갑니다. 한 판에 1회. 부활 대기 중에는 보상이 아직 정산되지 않고, 부활하지 않고 홈으로 가면 그때 지급됩니다.
+  2. **알 뽑기 — 📺 광고 보고 무료 알 뽑기**: 젬/골드 없이 1회 뽑기.
+- 토스 앱 밖(GitHub Pages 등)에서는 `isSupported()`가 false로 떨어져 **광고 버튼이 숨겨지고 오류가 나지 않습니다**.
+
+### 콘솔 업로드 순서
+
+1. <https://console-apps-in-toss.toss.im> 에서 앱을 만들고 **앱 이름을 `dragon-survivor`로 등록**합니다(다르면 `.ait` 업로드가 거부됩니다).
+2. 인앱 광고 → 보상형 광고 그룹을 만들고 발급된 ID를 위 `VITE_AIT_REWARDED_AD_ID`로 넣어 다시 빌드합니다.
+3. `npm run build` → `dragon-survivor.ait` 생성.
+4. 콘솔에서 `.ait` 업로드 → QR/샌드박스로 토스 앱 테스트 → 출시 요청.
+5. (선택) CLI 업로드: `npx ait token add` 로 API 키를 넣은 뒤 `npm run deploy:ait`.
 
 ## 배포 (GitHub Pages)
 
@@ -127,6 +169,8 @@ src/
     stats.js         드래곤 × 파츠 × 영구강화 → 전투 스탯
     upgrades.js      레벨업 카드 풀·XP 곡선
   audio.js           WebAudio 신스 SFX
+  toss/ads.js        앱인토스 리워드 광고 래퍼(load/show·프리로드·보상 게이팅)
+apps-in-toss.config.ts  앱인토스 미니앱 설정(appName: dragon-survivor)
 public/parts/        6레이어 × 12파츠 아트(144 webp)
 tools/               테스트·스크린샷·진단 스크립트
 ```

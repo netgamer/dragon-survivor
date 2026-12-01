@@ -2,3 +2,5 @@ node_modules/
 .DS_Store
 *.log
 .tools/
+# Apps in Toss bundle — build artifact, regenerate with `npm run build`
+*.ait

@@ -8,6 +8,7 @@ export class Sfx {
     this.master = null;
     this.noiseBuf = null;
     this.lastTick = 0;
+    this.adPaused = false;
     try {
       if (localStorage.getItem(SOUND_KEY) === 'off') this.enabled = false;
     } catch (_) {
@@ -50,6 +51,30 @@ export class Sfx {
 
   get ready() {
     return !!this.ctx && this.ctx.state === 'running' && this.enabled;
+  }
+
+  /** Silence the whole synth while an ad covers the screen. */
+  pauseForAd() {
+    this.adPaused = true;
+    if (this.ctx && this.ctx.state === 'running') {
+      try {
+        this.ctx.suspend();
+      } catch (_) {
+        /* context already closed */
+      }
+    }
+  }
+
+  /** Bring the synth back once the ad has closed. */
+  resumeFromAd() {
+    this.adPaused = false;
+    if (this.ctx && this.ctx.state === 'suspended') {
+      try {
+        this.ctx.resume();
+      } catch (_) {
+        /* context already closed */
+      }
+    }
   }
 
   _noiseBuffer() {

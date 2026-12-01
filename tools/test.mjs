@@ -527,6 +527,132 @@ await phase(
   }
 );
 
+/* ------------------------------------------------- 10. toss rewarded ads -- */
+await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · 부활 · 무료 뽑기)', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+
+  // 1. plain web: no Toss bridge -> ads unavailable, buttons hidden, no errors
+  const boot = await page.evaluate(() => window.__dragonSurvivor.state().ads);
+  ok(boot.supported === false, `웹 빌드에서 광고 미지원 판정 (supported=${boot.supported})`);
+  ok(boot.freePullVisible === false, '웹 빌드에서 무료 뽑기 광고 버튼 숨김');
+  ok(boot.reviveVisible === false, '웹 빌드에서 부활 광고 버튼 숨김');
+  ok(boot.groupId === 'ait-ad-test-rewarded-id', `광고 그룹 ID 기본값 (${boot.groupId})`);
+
+  await page.evaluate(() => window.__dragonSurvivor.setTab('gacha'));
+  await page.waitForTimeout(400);
+  const gachaHidden = await page.$eval('#adPull1', (b) => b.hidden);
+  ok(gachaHidden === true, '알 뽑기 탭에서도 광고 버튼은 숨겨진 채 유지');
+
+  // 2. stubbed Toss bridge: rewarded draw is free, a dismissed ad gives nothing
+  const freebie = await page.evaluate(async () => {
+    const app = window.__dragonSurvivor;
+    app.ads.supported = true;
+    app.ads.showRewarded = async () => ({ status: 'dismissed' });
+    document.querySelector('#adPull1').hidden = false;
+    const before = app.state();
+    await app.dev.adPull();
+    const afterDismissed = app.state();
+    app.ads.showRewarded = async () => ({ status: 'rewarded' });
+    await app.dev.adPull();
+    const afterReward = app.state();
+    return {
+      gemsBefore: before.gems,
+      pendingAfterDismissed: afterDismissed.pending,
+      gemsAfterDismissed: afterDismissed.gems,
+      pendingAfterReward: afterReward.pending,
+      gemsAfterReward: afterReward.gems,
+    };
+  });
+  ok(
+    freebie.pendingAfterDismissed === 0 && freebie.gemsAfterDismissed === freebie.gemsBefore,
+    `광고를 닫기만 하면 무료 뽑기 없음 (대기 ${freebie.pendingAfterDismissed}, 💎${freebie.gemsAfterDismissed})`
+  );
+  ok(
+    freebie.pendingAfterReward === 1 && freebie.gemsAfterReward === freebie.gemsBefore,
+    `리워드 획득 시 무료 알 1개 · 젬 차감 없음 (대기 ${freebie.pendingAfterReward}, 💎${freebie.gemsBefore}→${freebie.gemsAfterReward})`
+  );
+  await page.evaluate(() => window.__dragonSurvivor.closeHatch());
+  await page.waitForTimeout(200);
+
+  // 3. defeat screen offers one revive per run and resumes the battle
+  await page.evaluate(() => {
+    const app = window.__dragonSurvivor;
+    app.ads.supported = true;
+    app.ads.showRewarded = async () => ({ status: 'rewarded' });
+  });
+  await startBattle(page);
+  await page.evaluate(() => window.__dragonSurvivor.dev.damageHero(1e9));
+  await page.waitForFunction(() => document.querySelector('#result').classList.contains('open'), null, {
+    timeout: 15000,
+  });
+  const offer = await page.evaluate(() => ({
+    ads: window.__dragonSurvivor.state().ads,
+    gold: document.querySelector('#resGold').textContent,
+    gem: document.querySelector('#resGem').textContent,
+    note: document.querySelector('#resNote').textContent,
+    goldMeta: window.__dragonSurvivor.state().gold,
+  }));
+  ok(offer.ads.reviveOffered === true && offer.ads.reviveVisible === true, '패배 화면에 부활 광고 버튼 노출');
+  ok(offer.gold === '—' && offer.gem === '—', `부활 대기 중에는 보상이 아직 지급되지 않은 표시 (${offer.gold}/${offer.gem})`);
+
+  await page.click('#reviveAdBtn');
+  await page.waitForFunction(() => !document.querySelector('#result').classList.contains('open'), null, {
+    timeout: 15000,
+  });
+  const revived = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    return {
+      hp: a.hp,
+      maxHp: a.maxHp,
+      ended: a.ended,
+      paused: a.paused,
+      invuln: a.hero.invuln,
+      state: window.__dragonSurvivor.state().ads,
+    };
+  });
+  ok(revived.hp === revived.maxHp, `부활 시 HP 가득 (${revived.hp}/${revived.maxHp})`);
+  ok(revived.ended === false && revived.paused === false, '부활 후 전장 재개');
+  ok(revived.invuln > 0, `부활 무적 시간 부여 (${revived.invuln.toFixed(1)}s)`);
+
+  // second death in the same run: no second revive, rewards are paid out now
+  const goldBeforeSecond = await page.evaluate(() => window.__dragonSurvivor.state().gold);
+  await page.evaluate(() => {
+    window.__dragonSurvivor.arena.hero.invuln = 0;
+    window.__dragonSurvivor.dev.damageHero(1e9);
+  });
+  await page.waitForFunction(() => document.querySelector('#result').classList.contains('open'), null, {
+    timeout: 15000,
+  });
+  const second = await page.evaluate(() => ({
+    ads: window.__dragonSurvivor.state().ads,
+    gold: document.querySelector('#resGold').textContent,
+    goldMeta: window.__dragonSurvivor.state().gold,
+    reviveUsed: window.__dragonSurvivor.state().ads.reviveUsed,
+  }));
+  ok(second.ads.reviveOffered === false && second.ads.reviveVisible === false, '한 판에 부활은 1회뿐');
+  ok(/^\+\d+/.test(second.gold), `두 번째 패배에서는 보상 지급 (${second.gold})`);
+  ok(second.goldMeta > goldBeforeSecond, `보상이 메타로 반영 (${goldBeforeSecond} → ${second.goldMeta})`);
+
+  // 4. walking away from the revive offer settles the run's rewards
+  await startBattle(page);
+  await page.evaluate(() => window.__dragonSurvivor.dev.damageHero(1e9));
+  await page.waitForFunction(() => document.querySelector('#result').classList.contains('open'), null, {
+    timeout: 15000,
+  });
+  const pendingGold = await page.evaluate(() => window.__dragonSurvivor.state().gold);
+  await page.click('#homeBtn');
+  await page.waitForTimeout(500);
+  const settled = await page.evaluate(() => ({
+    gold: window.__dragonSurvivor.state().gold,
+    battleOpen: window.__dragonSurvivor.state().battleOpen,
+    tab: window.__dragonSurvivor.state().tab,
+  }));
+  ok(settled.gold > pendingGold, `부활을 건사뛰고 홈으로 가도 보상은 지급 (${pendingGold} → ${settled.gold})`);
+  ok(settled.battleOpen === false && settled.tab === 'home', '홈 복귀');
+
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
 /* ---------------------------------------------------------------- verdict -- */
 console.log('\n============================');
 if (notes.length) console.log('notes:\n - ' + notes.join('\n - '));

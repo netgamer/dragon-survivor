@@ -18,6 +18,7 @@ import { dragonThumb, clearThumbs, BLANK } from './dragon-thumb.js';
 import { mountAura, stopAuras, auraSeed, auraStats } from './dragon-aura.js';
 import { computeStats, partBonuses, ELEMENTS, RARITY_LABEL } from './game/stats.js';
 import { Arena } from './game/arena.js';
+import { ads } from './toss/ads.js';
 
 const PARTS_BASE = import.meta.env.BASE_URL;
 const $ = (s) => document.querySelector(s);
@@ -71,6 +72,7 @@ const el = {
   oddsLine: $('#oddsLine'),
   pull1: $('#pull1'),
   pull5: $('#pull5'),
+  adPull1: $('#adPull1'),
   gachaHint: $('#gachaHint'),
   recentStrip: $('#recentStrip'),
   recentCount: $('#recentCount'),
@@ -115,6 +117,7 @@ const el = {
   resNote: $('#resNote'),
   againBtn: $('#againBtn'),
   homeBtn: $('#homeBtn'),
+  reviveAdBtn: $('#reviveAdBtn'),
   // hatch
   hatch: $('#hatch'),
   hatchStage: $('#hatchStage'),
@@ -143,6 +146,10 @@ let forcedEggs = [];
 let hatchBusy = false;
 let arena = null;
 let battleActive = false;
+/** Rewarded-ad state: one revive per run, one ad-gated action at a time. */
+let runReviveUsed = false;
+let pendingResult = null;
+let adBusy = false;
 
 const roulette = new Roulette({
   el: el.roulette,
@@ -180,6 +187,7 @@ function setTab(next) {
   if (next === 'upgrade') renderUpgrades();
   if (next === 'dex') renderDex();
   if (next === 'gacha') {
+    ads.preload(); // screen entry: have the next rewarded ad ready
     renderRecent();
     requestAnimationFrame(() => {
       roulette._measure();
@@ -399,15 +407,16 @@ function payForPull(count) {
   return false;
 }
 
-async function pull(count = 1) {
+async function pull(count = 1, { free = false } = {}) {
   if (busy) return null;
-  if (!payForPull(count)) return null;
+  if (!free && !payForPull(count)) return null;
   busy = true;
   updateWallet();
   sfx.unlock();
   el.pull1.disabled = true;
   el.pull5.disabled = true;
-  el.gachaHint.textContent = '알이 굴러가는 중…';
+  if (el.adPull1) el.adPull1.disabled = true;
+  el.gachaHint.textContent = free ? '무료 알이 굴러가는 중…' : '알이 굴러가는 중…';
   const winners = [];
   for (let i = 0; i < count; i++) winners.push(nextEgg());
   const pulled = [];
@@ -427,6 +436,7 @@ async function pull(count = 1) {
   busy = false;
   el.pull1.disabled = false;
   el.pull5.disabled = false;
+  if (el.adPull1) el.adPull1.disabled = false;
   updateHatchCue();
   el.gachaHint.textContent =
     meta.pending.length > 0
@@ -438,6 +448,39 @@ async function pull(count = 1) {
 
 function rand(a, b) {
   return a + Math.random() * (b - a);
+}
+
+/* -------------------------------------------------------------- toss ads -- */
+
+/** Reveal the rewarded-ad buttons only where the Toss bridge can serve them. */
+function syncAdButtons() {
+  const on = !!ads.supported;
+  el.app.classList.toggle('has-ads', on);
+  if (el.adPull1) {
+    el.adPull1.hidden = !on;
+    el.adPull1.disabled = false;
+  }
+}
+
+function adOutcomeMessage(out, action) {
+  if (out.status === 'unsupported') return '지금은 광고를 볼 수 없어요';
+  if (out.status === 'failed') return '광고를 불러오지 못했어요 · 잠시 후 다시 시도해 주세요';
+  return `광고를 끝까지 봐야 ${action} 받을 수 있어요`;
+}
+
+/** Egg gacha: watch a rewarded ad, get one free draw. */
+async function adPull() {
+  if (busy || adBusy) return;
+  adBusy = true;
+  if (el.adPull1) el.adPull1.disabled = true;
+  const out = await ads.showRewarded();
+  if (el.adPull1) el.adPull1.disabled = false;
+  adBusy = false;
+  if (out.status !== 'rewarded') {
+    toast(adOutcomeMessage(out, '무료 뽑기를'), 2200);
+    return;
+  }
+  await pull(1, { free: true }); // reward already earned — skip the gem cost
 }
 
 /* ----------------------------------------------------------------- hatch -- */
@@ -702,6 +745,8 @@ function ensureArena() {
 }
 
 function startBattle() {
+  ads.preload(); // battle (and its defeat screen) is the revive placement
+  runReviveUsed = false;
   const a = ensureArena();
   if (!a) return;
   setTab('home');
@@ -798,14 +843,45 @@ function onBattleEvent(name, data) {
 }
 
 function onBattleEnd(res) {
-  const goldReward = Math.round(res.gold + res.time * 2);
-  const gemReward = Math.round(res.gems + 8 + res.kills / 25 + (res.win ? 45 : 0) + (res.wave - 1) * 2);
-  meta.addGold(goldReward);
-  meta.addGems(gemReward);
+  ads.preload(); // load -> show -> next load
+  const canRevive = !res.win && res.reason === 'hp' && !runReviveUsed && !!ads.supported;
+  el.levelup.classList.remove('open');
+  el.pauseMenu.classList.remove('open');
+  if (canRevive) {
+    // rewards are settled only when the run truly ends, so a revive cannot be
+    // farmed by dying twice
+    pendingResult = res;
+  } else {
+    pendingResult = null;
+    claimResult(res);
+  }
+  if (el.reviveAdBtn) el.reviveAdBtn.hidden = !canRevive;
+  paintResult(res);
+  el.result.classList.add('open');
+  el.result.setAttribute('aria-hidden', 'false');
+}
+
+/** Add a finished run's rewards to the meta progression — exactly once. */
+function claimResult(res) {
+  if (!res || res.claimed) return;
+  res.claimed = true;
+  res.goldReward = Math.round(res.gold + res.time * 2);
+  res.gemReward = Math.round(res.gems + 8 + res.kills / 25 + (res.win ? 45 : 0) + (res.wave - 1) * 2);
+  meta.addGold(res.goldReward);
+  meta.addGems(res.gemReward);
   meta.recordRun({ time: res.time, wave: res.wave, kills: res.kills, level: res.level, win: res.win });
   meta.save();
   updateWallet();
+}
 
+/** Settle a result the player walked away from without reviving. */
+function settlePendingResult() {
+  if (!pendingResult) return;
+  claimResult(pendingResult);
+  pendingResult = null;
+}
+
+function paintResult(res) {
   el.resEyebrow.textContent = res.win ? 'VICTORY' : 'GAME OVER';
   el.resEyebrow.className = `res-eyebrow ${res.win ? 'win' : ''}`;
   el.resTitle.textContent = res.win ? '전장을 정리했습니다!' : '쓰러졌습니다';
@@ -818,13 +894,42 @@ function onBattleEnd(res) {
   el.resWave.textContent = String(res.wave);
   el.resKills.textContent = String(res.kills);
   el.resLevel.textContent = String(res.level);
-  el.resGold.textContent = `+${goldReward}`;
-  el.resGem.textContent = `+${gemReward}`;
-  el.resNote.textContent = `전투 골드 ${res.gold} + 생존 보너스 · 다음 판 영구 강화에 쓰세요`;
-  el.result.classList.add('open');
-  el.result.setAttribute('aria-hidden', 'false');
-  el.levelup.classList.remove('open');
-  el.pauseMenu.classList.remove('open');
+  el.resGold.textContent = res.claimed ? `+${res.goldReward}` : '—';
+  el.resGem.textContent = res.claimed ? `+${res.gemReward}` : '—';
+  el.resNote.textContent = res.claimed
+    ? `전투 골드 ${res.gold} + 생존 보너스 · 다음 판 영구 강화에 쓰세요`
+    : '광고를 끝까지 보면 그 자리에서 부활해 이번 판을 이어갈 수 있어요';
+}
+
+/** Game over: watch a rewarded ad, come back once with full HP. */
+async function reviveWithAd() {
+  if (!pendingResult || adBusy) return;
+  adBusy = true;
+  if (el.reviveAdBtn) el.reviveAdBtn.disabled = true;
+  const out = await ads.showRewarded();
+  if (el.reviveAdBtn) el.reviveAdBtn.disabled = false;
+  adBusy = false;
+  if (out.status !== 'rewarded') {
+    toast(adOutcomeMessage(out, '부활을'), 2200);
+    return;
+  }
+  applyRevive();
+}
+
+/** Reward earned: drop the result modal and put the dragon back on the field. */
+function applyRevive() {
+  if (!pendingResult) return false;
+  pendingResult = null;
+  runReviveUsed = true;
+  if (el.reviveAdBtn) el.reviveAdBtn.hidden = true;
+  el.result.classList.remove('open');
+  el.result.setAttribute('aria-hidden', 'true');
+  if (!arena || !arena.revive()) return false;
+  battleActive = true;
+  updateHud(arena.hudState());
+  toast('부활했습니다! 잠시 무적이에요', 2400);
+  sfx.levelup?.();
+  return true;
 }
 
 /* ---------------------------------------------------------------- events -- */
@@ -865,6 +970,8 @@ el.upList.addEventListener('click', (e) => {
 
 el.pull1.addEventListener('click', () => pull(1));
 el.pull5.addEventListener('click', () => pull(5));
+if (el.adPull1) el.adPull1.addEventListener('click', adPull);
+if (el.reviveAdBtn) el.reviveAdBtn.addEventListener('click', reviveWithAd);
 el.hatchCue.addEventListener('click', openHatch);
 
 el.dragonGrid.addEventListener('click', (e) => {
@@ -925,10 +1032,12 @@ el.quitBtn.addEventListener('click', () => {
   if (arena && !arena.ended) arena.finish(false, 'quit');
 });
 el.againBtn.addEventListener('click', () => {
+  settlePendingResult();
   el.result.classList.remove('open');
   startBattle();
 });
 el.homeBtn.addEventListener('click', () => {
+  settlePendingResult();
   el.result.classList.remove('open');
   leaveBattle();
   setTab('home');
@@ -978,6 +1087,18 @@ renderDex();
 updateWallet();
 updateHatchCue();
 
+/* --------------------------------------------------------------- toss -- */
+
+// Rewarded ads (In-App Ad 2.0 ver2). Outside the Toss app `supported` stays
+// false, the ad buttons stay hidden, and nothing else changes.
+ads
+  .init({
+    onStart: () => sfx.pauseForAd(),
+    onEnd: () => sfx.resumeFromAd(),
+  })
+  .then(() => syncAdButtons())
+  .catch(() => syncAdButtons());
+
 const preload = Promise.all(
   EGGS.map(
     (egg) =>
@@ -1019,6 +1140,7 @@ function battleState() {
 window.__dragonSurvivor = {
   ready: false,
   meta,
+  ads,
   get arena() {
     return arena;
   },
@@ -1038,6 +1160,14 @@ window.__dragonSurvivor = {
     best: { ...meta.best },
     levels: arena ? { ...arena.levels } : {},
     elapsed: arena ? arena.time : 0,
+    ads: {
+      supported: !!ads.supported,
+      groupId: ads.adGroupId,
+      reviveOffered: !!pendingResult,
+      reviveUsed: runReviveUsed,
+      reviveVisible: !!(el.reviveAdBtn && !el.reviveAdBtn.hidden),
+      freePullVisible: !!(el.adPull1 && !el.adPull1.hidden),
+    },
   }),
   startBattle,
   leaveBattle,
@@ -1105,6 +1235,8 @@ window.__dragonSurvivor = {
     finish: (win) => {
       if (arena) arena.finish(!!win, 'dev');
     },
+    reviveNow: () => applyRevive(),
+    adPull: () => adPull(),
     addGold: (n) => {
       meta.addGold(n);
       updateWallet();

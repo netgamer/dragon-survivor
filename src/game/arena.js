@@ -530,6 +530,8 @@ export class Arena {
     this.maxHp = this.stats.maxHp;
     this.shield = 0;
     this.hasteT = 0;
+    this.hero.invuln = 0;
+    this.hero.hurtFlash = 0;
     this.attackCd = 0.35;
     this.skillCd = 1.2;
     this.spawnCd = 0.4;
@@ -1824,6 +1826,35 @@ export class Arena {
       life: crit ? 0.95 : 0.75,
       vx: (this.rng() - 0.5) * 0.5,
     });
+  }
+
+  /**
+   * Bring the dragon back after a defeat (rewarded ad revive).
+   * Full HP, a few seconds of invulnerability, and enemies pushed away so the
+   * run does not end again the same frame.
+   */
+  revive(invulnSec = 3) {
+    if (!this.ok) return false;
+    this.ended = false;
+    this.paused = false;
+    this.levelupOpen = false;
+    this.gameOverReason = null;
+    this.hp = this.maxHp;
+    this.shield = 0;
+    this.hero.invuln = Math.max(this.hero.invuln || 0, invulnSec);
+    this.hero.hurtFlash = 0;
+    this.camShake = 0;
+    this.hasteT = Math.max(this.hasteT || 0, 1.2);
+    for (const e of this.enemies) {
+      if (e.active) this.pushEnemy(e, this.hero.x, this.hero.z, 7);
+    }
+    for (const b of this.bullets) b.life = 0;
+    this.burst(this.hero.x, this.hero.z, 2.4, 0xffd35c, 22);
+    this.burst(this.hero.x, this.hero.z, 1.2, 0x9cf6ff, 14);
+    this.last = performance.now();
+    this.sfx?.levelup?.();
+    this.onHud?.(this.hudState());
+    return true;
   }
 
   finish(win, reason) {
