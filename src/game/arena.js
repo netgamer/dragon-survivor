@@ -109,6 +109,8 @@ export class Arena {
     this.scene.fog = new THREE.Fog(0x12102a, 60, 140);
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 200);
     this.camOffset = new THREE.Vector3(0, 13, 10);
+    /** >1 pulls the overhead camera back for the giant bosses of high levels. */
+    this.camZoom = 1;
     this.camLook = new THREE.Vector3();
     this.camShake = 0;
 
@@ -165,6 +167,10 @@ export class Arena {
   setStage(stage) {
     this.stage = stage || this.stage || stageDef(1);
     this.applyTheme(this.stage.theme);
+    // a 2~4× boss must not fill the whole screen: widen the view a little
+    const scale = this.stage.bossScale || 1;
+    this.camZoom = 1 + Math.min(0.45, (scale - 1) * 0.18);
+    if (this.ok) this.resize();
     return this.stage;
   }
 
@@ -184,6 +190,9 @@ export class Arena {
       aim: 0,
       invuln: 0,
       hurtFlash: 0,
+      /** Crowd contact has its own rate limit; the 0.75s boss i-frame must not
+       *  turn a dozen monsters chewing on the dragon into one weak nibble. */
+      contactCd: 0,
     };
     // blob shadow (kept proportional to the shrunken dragon)
     const shadow = new THREE.Mesh(
@@ -507,6 +516,7 @@ export class Arena {
     this.hasteT = 0;
     this.hero.invuln = 0;
     this.hero.hurtFlash = 0;
+    this.hero.contactCd = 0;
     this.attackCd = 0.35;
     this.skillCd = 1.2;
     this.spawnCd = 0.4;
@@ -518,6 +528,12 @@ export class Arena {
     for (const b of this.bosses || []) this.removeBossBody(b);
     this.bosses = [];
     this.strikes = [];
+    this.chains = [];
+    this.shockwaves = [];
+    this.lasers = [];
+    this.pulls = [];
+    this.clearHazards();
+    this.hero.slowT = 0;
     this.telegraph?.clear();
     this.enemies = [];
     this.projectiles = [];
@@ -549,7 +565,7 @@ export class Arena {
     this.camera.aspect = w / h;
     // keep a wide (portrait) / tall (landscape) patch of ground on screen:
     // the units stay small but the battlefield overview stays generous
-    const viewW = Math.max(VIEW_W, VIEW_H_MIN * this.camera.aspect);
+    const viewW = Math.max(VIEW_W, VIEW_H_MIN * this.camera.aspect) * (this.camZoom || 1);
     const D = viewW / (2 * Math.tan((FOV * Math.PI) / 360) * this.camera.aspect);
     const pitch = (CAM_PITCH * Math.PI) / 180;
     this.camOffset.set(0, Math.sin(pitch) * D, Math.cos(pitch) * D);
@@ -779,6 +795,7 @@ export class Arena {
     window.removeEventListener('resize', this._boundResize);
     for (const b of this.bosses || []) this.removeBossBody(b);
     this.bosses = [];
+    this.clearHazards();
     this.telegraph?.dispose?.();
     if (this.hero3d) this.hero3d.dispose();
     this.terrain?.dispose();
@@ -805,7 +822,8 @@ export class Arena {
     this.wave = Math.min(st.waveCount, Math.floor(this.time / waveLen) + 1);
 
     // ---- player movement
-    const speed = this.stats.speed * (this.hasteT > 0 ? 1.55 : 1);
+    if (this.hero.slowT > 0) this.hero.slowT = Math.max(0, this.hero.slowT - dt);
+    const speed = this.stats.speed * (this.hasteT > 0 ? 1.55 : 1) * (this.hero.slowT > 0 ? 0.55 : 1);
     const moveLen = Math.hypot(this.moveX, this.moveZ);
     if (moveLen > 0.02) {
       const nx = this.moveX / Math.max(1, moveLen);
@@ -820,6 +838,7 @@ export class Arena {
 
     if (this.hasteT > 0) this.hasteT -= dt;
     if (this.hero.invuln > 0) this.hero.invuln -= dt;
+    if (this.hero.contactCd > 0) this.hero.contactCd = Math.max(0, this.hero.contactCd - dt);
     if (this.hero.hurtFlash > 0) this.hero.hurtFlash -= dt;
 
     // ---- regen
@@ -873,6 +892,11 @@ export class Arena {
     this.updateRings(dt);
     this.updateBosses(dt);
     this.updateStrikes(dt);
+    this.updateChains(dt);
+    this.updateZones(dt);
+    this.updateShockwaves(dt);
+    this.updateLasers(dt);
+    this.updatePulls(dt);
     this.telegraph.update(dt);
 
     // ---- hero visual
@@ -1316,10 +1340,12 @@ export class Arena {
       spot = this.offscreenPoint(2.5, 3.5);
     }
     const homeY = def.flyH || 0;
-    group.scale.setScalar(BOSS_SCALE);
+    const st = this.stage;
+    // 1·11·21·31 levels summon the same boss at 1×, 1.5×, 2.25×, 3.375×…
+    const scaleMul = Math.max(0.5, Number(opts.scaleMul) || (st ? st.bossScale : 1) || 1);
+    group.scale.setScalar(BOSS_SCALE * scaleMul);
     group.position.set(spot.x, homeY, spot.z);
     this.scene.add(group);
-    const st = this.stage;
     const runFrac = st ? Math.min(1, this.time / st.duration) : 0;
     // more bosses on the field means each one is a little lighter, so a stage
     // stays a 1~2 minute fight instead of a war of attrition
@@ -1337,10 +1363,11 @@ export class Arena {
       homeY,
       hp,
       maxHp: hp,
-      speed: 1.25 * (def.fly ? 1.15 : 1),
+      speed: (1.25 * (def.fly ? 1.15 : 1)) / (1 + (scaleMul - 1) * 0.22),
       dmg: def.dmg * (st ? st.bossDmgMul : 1),
-      radius: def.radius * BOSS_SCALE,
-      height: def.height * BOSS_SCALE,
+      radius: def.radius * BOSS_SCALE * scaleMul,
+      height: def.height * BOSS_SCALE * scaleMul,
+      scaleMul,
       flash: 0,
       slowT: 0,
       burnT: 0,
@@ -1420,13 +1447,17 @@ export class Arena {
         if (d > reach) {
           e.x += (dx / d) * sp * dt;
           e.z += (dz / d) * sp * dt;
-        } else if (this.hero.invuln <= 0 && this.hp > 0) {
-          this.damageHero(e.dmg);
-          this.pushEnemy(e, hx, hz, 4);
+        } else if (this.hp > 0 && this.hero.contactCd <= 0) {
+          // one bite per crowd beat: the whole horde leans on the dragon at
+          // once instead of one monster politely waiting out a global i-frame
+          this.hero.contactCd = 0.36 + this.rng() * 0.12;
+          this.damageHero(e.dmg, 0.3);
+          this.pushEnemy(e, hx, hz, 1.8);
         }
-      } else if (this.hero.invuln <= 0 && this.hp > 0 && d <= reach) {
-        this.damageHero(e.dmg);
-        this.pushEnemy(e, hx, hz, 4);
+      } else if (this.hp > 0 && this.hero.contactCd <= 0 && d <= reach) {
+        this.hero.contactCd = 0.36 + this.rng() * 0.12;
+        this.damageHero(e.dmg, 0.3);
+        this.pushEnemy(e, hx, hz, 1.8);
       }
       if (e.kx || e.kz) {
         e.x += e.kx * dt;
@@ -1578,7 +1609,7 @@ export class Arena {
     this.shadowMesh.instanceMatrix.needsUpdate = true;
   }
 
-  damageHero(amount) {
+  damageHero(amount, iframe = 0.75) {
     if (this.hero.invuln > 0) return;
     let dmg = amount;
     if (this.shield > 0) {
@@ -1588,7 +1619,7 @@ export class Arena {
       this.burst(this.hero.x, this.hero.z, 0.8, 0xffd35c, 6);
     }
     if (dmg > 0) this.hp = Math.max(0, this.hp - dmg);
-    this.hero.invuln = 0.75;
+    this.hero.invuln = Math.max(this.hero.invuln, iframe);
     this.hero.hurtFlash = 0.4;
     this.camShake = Math.min(0.5, this.camShake + 0.28);
     this.sfx?.hurt?.();
@@ -1864,8 +1895,8 @@ export class Arena {
     b.tx = this.hero.x;
     b.tz = this.hero.z;
     const color = move.color ?? 0xff6a3c;
-    if (move.shape === 'circle' || move.shape === 'cone' || move.shape === 'line') {
-      const fromBoss = move.shape === 'cone' || move.shape === 'line';
+    if (move.shape === 'circle' || move.shape === 'cone' || move.shape === 'line' || move.shape === 'laser') {
+      const fromBoss = move.shape === 'cone' || move.shape === 'line' || move.shape === 'laser';
       b.telegraph = this.telegraph.spawn({
         shape: move.shape,
         x: fromBoss ? b.x : b.tx,
@@ -2036,6 +2067,101 @@ export class Arena {
         this.bossConeHit(b, m.arc, m.radius, dmg);
         break;
       }
+      case 'breath3': {
+        // three throats, three streams: a centre bolt and two wide ones, each
+        // repeated once so the cone keeps its shape while the player sidesteps
+        const shots = Math.max(1, m.shots || 3);
+        const spread = m.spread || 0.5;
+        const speed = m.bulletSpeed || 6.4;
+        for (let i = 0; i < shots; i++) {
+          const a = b.facing + (i - (shots - 1) / 2) * spread * 0.62;
+          this.fireEnemyBullet(b.x + Math.sin(a) * 0.9, b.z + Math.cos(a) * 0.9, a, speed, dmg, color, 0.32);
+        }
+        for (let i = 0; i < shots; i++) {
+          const a = b.facing + (i - (shots - 1) / 2) * spread;
+          this.fireEnemyBullet(b.x + Math.sin(a) * 1.4, b.z + Math.cos(a) * 1.4, a, speed * 0.82, dmg * 0.75, color, 0.3);
+        }
+        this.spawnRing(b.x, b.z, color, 0.55, 2.2, 0.45);
+        break;
+      }
+      case 'zone': {
+        // lingering poison / sand pools: damage over time and a movement slow
+        const pools = Math.max(1, m.pools || 2);
+        for (let i = 0; i < pools; i++) {
+          const a = (i / pools) * TAU + this.rng() * 0.5;
+          const r = i === 0 ? 0 : 1.8 + this.rng() * 2.2;
+          this.spawnZone(
+            this.hero.x + Math.sin(a) * r,
+            this.hero.z + Math.cos(a) * r,
+            m.radius || 2.2,
+            dmg,
+            color,
+            m.life || 4,
+            m.slow || 0,
+            0.55 + i * 0.12
+          );
+        }
+        this.spawnRing(b.x, b.z, color, 0.3, 2.0, 0.5);
+        break;
+      }
+      case 'chain': {
+        // ground spikes that chase the hero one after another
+        this.chains.push({
+          links: Math.max(1, m.links || 4),
+          fired: 0,
+          acc: 0,
+          gap: m.gap || 0.3,
+          radius: m.radius || 1.6,
+          dmg,
+          color,
+        });
+        break;
+      }
+      case 'ringstrikes': {
+        const n = Math.max(3, m.strikes || 8);
+        const ring = m.ring || 4.2;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU + this.rng() * 0.18;
+          this.spawnStrike(
+            b.x + Math.sin(a) * ring,
+            b.z + Math.cos(a) * ring,
+            m.radius || 1.6,
+            dmg,
+            color,
+            0.4 + i * 0.055
+          );
+        }
+        this.spawnRing(b.x, b.z, color, 0.5, ring, 0.6);
+        break;
+      }
+      case 'shockwave': {
+        const waves = Math.max(1, m.waves || 1);
+        for (let i = 0; i < waves; i++) {
+          this.spawnShockwave(b.x, b.z, m.radius * 1.9 + i * 2.4, dmg, color, 8.5, i * 0.42);
+        }
+        this.spawnRing(b.x, b.z, color, 0.4, m.radius, 0.5);
+        this.camShake = Math.min(0.9, this.camShake + 0.25);
+        break;
+      }
+      case 'laser': {
+        this.spawnLaser(b, m, dmg, color);
+        break;
+      }
+      case 'pull': {
+        this.spawnPull(b, m, dmg, color);
+        break;
+      }
+      case 'rift': {
+        const n = Math.max(2, m.rifts || 5);
+        this.spawnStrike(this.hero.x, this.hero.z, m.radius * 1.2, dmg, color, 0.5);
+        for (let i = 0; i < n - 1; i++) {
+          const a = (i / (n - 1)) * TAU + this.rng() * 0.4;
+          const r = 2.0 + this.rng() * 3.6;
+          this.spawnStrike(this.hero.x + Math.sin(a) * r, this.hero.z + Math.cos(a) * r, m.radius, dmg, color, 0.75 + i * 0.1);
+        }
+        this.spawnRing(b.x, b.z, color, 0.6, 2.4, 0.6);
+        break;
+      }
       default:
         break;
     }
@@ -2113,6 +2239,279 @@ export class Arena {
     this.strikes = keep;
   }
 
+  /* ------------------------------------------------ new boss primitives -- */
+
+  /** Lingering hazard: poison, sand or void ground that ticks damage + slow. */
+  spawnZone(x, z, radius, dmg, color, life = 4, slow = 0, delay = 0.5) {
+    if (this.zones.length > 24) return null;
+    this.telegraph.spawn({ shape: 'circle', x, z, radius, dur: delay, color });
+    const mesh = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 28),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, 0.055, z);
+    mesh.scale.setScalar(radius);
+    this.scene.add(mesh);
+    const zone = { x, z, radius, dmg, color, life, t: -delay, slow, mesh, tick: 0 };
+    this.zones.push(zone);
+    return zone;
+  }
+
+  updateZones(dt) {
+    if (!this.zones.length) return;
+    const keep = [];
+    for (const z of this.zones) {
+      z.t += dt;
+      if (z.t < 0) {
+        keep.push(z);
+        continue;
+      }
+      if (z.t >= z.life) {
+        this.scene.remove(z.mesh);
+        z.mesh.geometry.dispose();
+        z.mesh.material.dispose();
+        continue;
+      }
+      z.mesh.material.opacity = 0.14 + Math.min(0.12, z.t * 0.1) + Math.sin(this.time * 3.4) * 0.04;
+      z.mesh.rotation.z += dt * 0.35;
+      const inside = dist2(z.x, z.z, this.hero.x, this.hero.z) < (z.radius + HERO_RADIUS) ** 2;
+      if (inside && z.slow) this.hero.slowT = Math.max(this.hero.slowT, 0.2);
+      z.tick -= dt;
+      if (inside && z.tick <= 0 && this.hp > 0) {
+        z.tick = 0.55;
+        this.damageHero(z.dmg);
+        this.flare.emit(this.hero.x, 0.5, this.hero.z, z.radius * 0.5, z.color, 0.2, 1);
+      }
+      keep.push(z);
+    }
+    this.zones = keep;
+  }
+
+  clearZones() {
+    for (const z of this.zones || []) {
+      this.scene?.remove(z.mesh);
+      z.mesh.geometry.dispose();
+      z.mesh.material.dispose();
+    }
+    this.zones = [];
+  }
+
+  /** Drop every persistent hazard body (new run or arena dispose). */
+  clearHazards() {
+    this.clearZones();
+    for (const l of this.lasers || []) {
+      this.scene?.remove(l.mesh);
+      l.mesh.geometry.dispose();
+      l.mesh.material.dispose();
+    }
+    for (const p of this.pulls || []) {
+      this.scene?.remove(p.mesh);
+      this.scene?.remove(p.core);
+      p.mesh.geometry.dispose();
+      p.mesh.material.dispose();
+      p.core.geometry.dispose();
+      p.core.material.dispose();
+    }
+    this.zones = [];
+    this.lasers = [];
+    this.pulls = [];
+    this.shockwaves = [];
+    this.chains = [];
+  }
+
+  /** Expanding ground ring: hits once when its growing edge passes the hero. */
+  spawnShockwave(x, z, maxR, dmg, color, speed = 8.5, delay = 0) {
+    this.shockwaves.push({ x, z, r: 0, maxR, dmg, color, speed, delay, hit: false, emit: 0 });
+    this.spawnRing(x, z, color, 0.35, Math.max(1.2, maxR * 0.35), 0.4);
+  }
+
+  updateShockwaves(dt) {
+    if (!this.shockwaves.length) return;
+    const keep = [];
+    for (const w of this.shockwaves) {
+      if (w.delay > 0) {
+        w.delay -= dt;
+        keep.push(w);
+        continue;
+      }
+      w.r += w.speed * dt;
+      w.emit -= dt;
+      if (w.emit <= 0) {
+        w.emit = 0.07;
+        this.spawnRing(w.x, w.z, w.color, 0.28, w.r, 0.22);
+      }
+      const d = Math.hypot(this.hero.x - w.x, this.hero.z - w.z);
+      if (!w.hit && Math.abs(d - w.r) < 0.55 + HERO_RADIUS) {
+        w.hit = true;
+        this.damageHero(w.dmg);
+        this.camShake = Math.min(0.9, this.camShake + 0.18);
+      }
+      if (w.r < w.maxR) keep.push(w);
+    }
+    this.shockwaves = keep;
+  }
+
+  /** A ground spike chain that keeps tracking the hero as it fires. */
+  updateChains(dt) {
+    if (!this.chains.length) return;
+    const keep = [];
+    for (const c of this.chains) {
+      c.acc += dt;
+      while (c.fired < c.links && c.acc >= c.fired * c.gap) {
+        this.spawnStrike(this.hero.x, this.hero.z, c.radius, c.dmg, c.color, 0.4);
+        this.spawnRing(this.hero.x, this.hero.z, c.color, 0.25, c.radius * 0.7, 0.4);
+        c.fired++;
+      }
+      if (c.fired < c.links) keep.push(c);
+    }
+    this.chains = keep;
+  }
+
+  /** Rotating beam on the ground: the boss turns while the beam keeps hurting. */
+  spawnLaser(b, m, dmg, color) {
+    const length = m.length || 14;
+    const width = m.width || 0.9;
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.7,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    mesh.scale.set(width * 1.5, 0.045, length);
+    mesh.position.y = 0.12;
+    this.scene.add(mesh);
+    this.lasers.push({
+      boss: b,
+      mesh,
+      angle: b.facing,
+      rate: m.turnRate || 1.2,
+      t: 0,
+      dur: m.active || 2,
+      length,
+      width,
+      dmg,
+      color,
+      hitCd: 0,
+    });
+    this.onEvent?.('bossAttack', { name: b.name, move: m.name });
+  }
+
+  updateLasers(dt) {
+    if (!this.lasers.length) return;
+    const keep = [];
+    for (const l of this.lasers) {
+      const b = l.boss;
+      if (!b || !b.alive) {
+        this.scene.remove(l.mesh);
+        l.mesh.geometry.dispose();
+        l.mesh.material.dispose();
+        continue;
+      }
+      l.t += dt;
+      l.angle += l.rate * dt;
+      l.mesh.position.set(b.x + Math.sin(l.angle) * l.length * 0.5, 0.12, b.z + Math.cos(l.angle) * l.length * 0.5);
+      l.mesh.rotation.y = l.angle;
+      l.mesh.material.opacity = 0.45 + Math.sin(l.t * 18) * 0.2;
+      l.hitCd -= dt;
+      if (l.hitCd <= 0) {
+        const d = this.pointNearSegment(
+          this.hero.x,
+          this.hero.z,
+          b.x,
+          b.z,
+          b.x + Math.sin(l.angle) * l.length,
+          b.z + Math.cos(l.angle) * l.length
+        );
+        if (d < l.width + HERO_RADIUS) {
+          l.hitCd = 0.34;
+          this.damageHero(l.dmg);
+          this.burst(this.hero.x, this.hero.z, 0.5, l.color, 4);
+        }
+      }
+      if (l.t < l.dur) keep.push(l);
+      else {
+        this.scene.remove(l.mesh);
+        l.mesh.geometry.dispose();
+        l.mesh.material.dispose();
+      }
+    }
+    this.lasers = keep;
+  }
+
+  /** Void singularity: drags the dragon toward the centre, then implodes. */
+  spawnPull(b, m, dmg, color) {
+    const mesh = new THREE.Mesh(
+      new THREE.TorusGeometry(1, 0.08, 6, 30),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(b.x, 0.1, b.z);
+    mesh.scale.setScalar(m.radius || 4);
+    this.scene.add(mesh);
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.5, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0x05020c, toneMapped: false })
+    );
+    core.position.set(b.x, 1.0, b.z);
+    this.scene.add(core);
+    this.pulls.push({
+      x: b.x,
+      z: b.z,
+      radius: m.radius || 4,
+      strength: m.pull || 5,
+      t: 0,
+      dur: m.active || 1.2,
+      dmg,
+      color,
+      mesh,
+      core,
+    });
+  }
+
+  updatePulls(dt) {
+    if (!this.pulls.length) return;
+    const keep = [];
+    for (const p of this.pulls) {
+      p.t += dt;
+      const dx = p.x - this.hero.x;
+      const dz = p.z - this.hero.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.4 && d < p.radius * 2.6) {
+        const k = (p.strength * 0.6 * dt) / d;
+        this.hero.x += dx * k;
+        this.hero.z += dz * k;
+      }
+      p.mesh.rotation.z += dt * 2.4;
+      p.mesh.scale.setScalar(p.radius * (0.7 + Math.sin(p.t * 5) * 0.1 + p.t * 0.12));
+      p.core.scale.setScalar(1 + Math.sin(p.t * 9) * 0.18);
+      if (p.t >= p.dur) {
+        this.bossStrikeCircle(p.x, p.z, p.radius, p.dmg, p.color);
+        this.scene.remove(p.mesh);
+        this.scene.remove(p.core);
+        p.mesh.geometry.dispose();
+        p.mesh.material.dispose();
+        p.core.geometry.dispose();
+        p.core.material.dispose();
+      } else {
+        keep.push(p);
+      }
+    }
+    this.pulls = keep;
+  }
+
   /** Damage the hero if standing in a boss's circular strike, plus its VFX. */
   bossStrikeCircle(x, z, radius, dmg, color) {
     if (this.hp > 0 && dist2(x, z, this.hero.x, this.hero.z) < (radius + HERO_RADIUS) ** 2) {
@@ -2160,6 +2559,7 @@ export class Arena {
   applyBossPose(b) {
     const p = b.parts || {};
     if (!b.group) return;
+    const BODY = BOSS_SCALE * (b.scaleMul || 1);
     const t = this.time;
     const pose = b.pose || 0;
     const lift = Math.max(0, -pose);
@@ -2168,9 +2568,9 @@ export class Arena {
     // pure vertical swing, whose motion is foreshortened almost to nothing
     const squash = b.fly ? swing * 0.05 : swing * 0.12;
     b.group.scale.set(
-      BOSS_SCALE * (1 + swing * 0.06),
-      BOSS_SCALE * (1 - squash + lift * 0.03),
-      BOSS_SCALE * (1 + swing * 0.06)
+      BODY * (1 + swing * 0.06),
+      BODY * (1 - squash + lift * 0.03),
+      BODY * (1 + swing * 0.06)
     );
 
     switch (b.kind) {
@@ -2216,6 +2616,60 @@ export class Arena {
         }
         if (p.crown) p.crown.rotation.y = t * 2.2;
         b.group.rotation.x = swing * 0.08;
+        break;
+      case 'abyss-hydra':
+        // each neck rears back then lashes forward, a beat apart
+        if (p.neckC) p.neckC.rotation.x = -lift * 0.55 - swing * 0.35;
+        if (p.neckL) {
+          p.neckL.rotation.x = -lift * 0.4 + swing * 0.3;
+          p.neckL.rotation.y = Math.sin(t * 1.8) * 0.12;
+        }
+        if (p.neckR) {
+          p.neckR.rotation.x = -lift * 0.4 + swing * 0.3;
+          p.neckR.rotation.y = -Math.sin(t * 1.8) * 0.12;
+        }
+        if (p.tail) p.tail.rotation.y = Math.sin(t * 1.4) * 0.28;
+        b.group.rotation.x = swing * 0.08;
+        break;
+      case 'dune-scorpion':
+        if (p.clawL) p.clawL.rotation.y = -lift * 0.7 + swing * 0.9;
+        if (p.clawR) p.clawR.rotation.y = lift * 0.7 - swing * 0.9;
+        if (p.tail) {
+          p.tail.rotation.x = -lift * 0.45 + swing * 0.55;
+          p.tail.rotation.y = Math.sin(t * 1.5) * 0.2;
+        }
+        b.group.rotation.x = swing * 0.1;
+        break;
+      case 'thunder-griffin':
+        if (p.wingL) {
+          p.wingL.rotation.z = 0.12 + Math.sin(t * 6) * 0.3 - lift * 0.55 + swing * 0.75;
+          p.wingL.rotation.x = -lift * 0.25;
+        }
+        if (p.wingR) {
+          p.wingR.rotation.z = -0.12 - Math.sin(t * 6) * 0.3 + lift * 0.55 - swing * 0.75;
+          p.wingR.rotation.x = -lift * 0.25;
+        }
+        if (p.head) p.head.rotation.x = -lift * 0.35 + swing * 0.45;
+        b.group.rotation.x = lift * 0.25 - swing * 0.22;
+        break;
+      case 'iron-titan':
+        if (p.armL) p.armL.rotation.x = -lift * 0.5 + swing * 0.9;
+        if (p.armR) p.armR.rotation.x = -lift * 0.5 + swing * 0.9;
+        if (p.head) p.head.rotation.y = Math.sin(t * 0.9) * 0.15;
+        b.group.rotation.x = swing * 0.09;
+        break;
+      case 'void-dragon':
+        if (p.wingL) {
+          p.wingL.rotation.z = 0.1 + Math.sin(t * 5) * 0.28 - lift * 0.5 + swing * 0.65;
+          p.wingL.rotation.x = -lift * 0.28;
+        }
+        if (p.wingR) {
+          p.wingR.rotation.z = -0.1 - Math.sin(t * 5) * 0.28 + lift * 0.5 - swing * 0.65;
+          p.wingR.rotation.x = -lift * 0.28;
+        }
+        if (p.head) p.head.rotation.x = -lift * 0.3 + swing * 0.4;
+        if (p.tail) p.tail.rotation.y = Math.sin(t * 1.5) * 0.25;
+        b.group.rotation.x = lift * 0.18 - swing * 0.2;
         break;
       default:
         break;

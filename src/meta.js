@@ -140,8 +140,9 @@ export class Meta {
       this.pending = Array.isArray(stored.pending) ? stored.pending.filter((p) => p && p.uid && p.egg) : [];
       const pr = stored.progress && typeof stored.progress === 'object' ? stored.progress : {};
       this.progress = {
-        cleared: clampInt(pr.cleared, 99),
-        selected: Math.max(1, clampInt(pr.selected, 99) || 1),
+        // endless levels: a save from the 30-stage build simply keeps its 30
+        cleared: clampInt(pr.cleared, 9999),
+        selected: Math.max(1, clampInt(pr.selected, 9999) || 1),
       };
       this.created = Number(stored.created) || 0;
     }

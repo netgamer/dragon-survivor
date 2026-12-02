@@ -18,7 +18,8 @@ import { dragonThumb, clearThumbs, BLANK } from './dragon-thumb.js';
 import { mountAura, stopAuras, auraSeed, auraStats } from './dragon-aura.js';
 import { computeStats, partBonuses, ELEMENTS, RARITY_LABEL } from './game/stats.js';
 import { Arena } from './game/arena.js';
-import { stageDef, STAGE_COUNT } from './game/stages.js';
+import { stageDef, LEVEL_CAP, BOSS_KINDS, BOSS_LABEL } from './game/stages.js';
+import { movesFor } from './game/bossMoves.js';
 import { ads } from './toss/ads.js';
 import { initSafeArea } from './toss/safe-area.js';
 
@@ -352,30 +353,44 @@ function updateCta() {
   const st = stageDef(meta.progress.selected);
   const main = el.battleBtn.querySelector('.cta-main');
   if (main) main.textContent = `스테이지 ${st.n} 출격`;
-  el.ctaSub.textContent = `${st.name} · 보스 ${st.bossPlan.length} · ${st.duration}초 생존`;
+  const scaleTag = st.bossCycleLabel ? ` · ${st.bossCycleLabel}` : '';
+  el.ctaSub.textContent = `${st.name} · 보스 ${st.bossPlan.length} · ${st.duration}초 생존${scaleTag}`;
 }
 
-/** Horizontal stage ladder: cleared, current and locked stages at a glance. */
+/** Short boss label for a level card (the card is only ~55px wide). */
+function bossNick(kind) {
+  return (BOSS_LABEL[kind] || kind).replace(/^사막 /, '');
+}
+
+/**
+ * Endless level ladder: every cleared level, the next challenge and a short
+ * preview of the bosses ahead. A level card carries its boss and, once the
+ * ten-level wheel has turned, the boss's size multiplier (거대화 ×1.5).
+ */
 function renderStages() {
   const cleared = meta.progress.cleared;
   const sel = meta.progress.selected;
-  el.stageTag.textContent = `${Math.min(cleared, STAGE_COUNT)} / ${STAGE_COUNT}`;
-  el.stageStrip.innerHTML = Array.from({ length: STAGE_COUNT }, (_, i) => {
+  const maxUnlocked = Math.max(1, cleared + 1);
+  // enough cards to scroll back through the cleared ladder and peek ahead
+  const last = Math.min(LEVEL_CAP, Math.max(12, maxUnlocked + 4));
+  el.stageTag.textContent = `${cleared} / ∞`;
+  el.stageStrip.innerHTML = Array.from({ length: last }, (_, i) => {
     const n = i + 1;
     const st = stageDef(n);
     const unlocked = meta.stageUnlocked(n);
     const done = meta.stageCleared(n);
     const on = n === sel;
+    const crown = st.bossCycleLabel ? `×${String(Number(st.bossScale.toFixed(3)))}` : '👑';
     return `<button type="button" role="option" aria-selected="${on}" data-stage="${n}"
       class="stage${on ? ' is-on' : ''}${done ? ' is-done' : ''}${unlocked ? '' : ' is-locked'}"
-      ${unlocked ? '' : 'disabled'} title="S${n} ${esc(st.name)}">
+      ${unlocked ? '' : 'disabled'} title="S${n} ${esc(st.name)} · ${esc(st.bossNames.join(' / '))}${st.bossCycleLabel ? ' · ' + esc(st.bossCycleLabel) : ''}">
       <span class="stage-no">${n}</span>
-      <span class="stage-name">${esc(st.name)}</span>
-      <span class="stage-boss">${done ? '✓' : unlocked ? `👑${st.bossPlan.length}` : '🔒'}</span>
+      <span class="stage-name">${esc(bossNick(st.bossKind))}</span>
+      <span class="stage-boss${st.bossCycleLabel ? ' is-cycle' : ''}">${done ? '✓' : unlocked ? crown : '🔒'}</span>
     </button>`;
   }).join('');
   const st = stageDef(sel);
-  el.stageDesc.textContent = `S${sel} ${st.name} · ${st.theme.ko} · 보스 ${st.bossNames.join(' / ')}`;
+  el.stageDesc.textContent = `S${sel} ${st.name} · ${st.theme.ko} · 보스 ${st.bossNames.join(' / ')}${st.bossCycleLabel ? ` · ${st.bossCycleLabel}` : ''}`;
   // keep the selected card in view without scrolling the page itself
   const idx = Math.max(0, sel - 1);
   const cardW = 62;
@@ -959,7 +974,7 @@ function paintResult(res) {
   el.resEyebrow.className = `res-eyebrow ${res.win ? 'win' : ''}`;
   el.resTitle.textContent = res.win ? `${st.name} 정리 완료!` : '쓰러졌습니다';
   el.resSub.textContent = res.win
-    ? res.unlocked && res.unlocked <= STAGE_COUNT
+    ? res.unlocked
       ? `스테이지 ${res.unlocked} 해금! 바로 다음 전장에 도전할 수 있어요.`
       : '이미 정리한 전장입니다 · 더 높은 스테이지에 도전해 보세요.'
     : res.reason === 'quit'
@@ -1250,7 +1265,8 @@ window.__dragonSurvivor = {
     best: { ...meta.best },
     stage: meta.progress.selected,
     progress: { ...meta.progress },
-    stages: STAGE_COUNT,
+    stages: LEVEL_CAP,
+    infinite: true,
     levels: arena ? { ...arena.levels } : {},
     elapsed: arena ? arena.time : 0,
     ads: {
@@ -1376,13 +1392,46 @@ window.__dragonSurvivor = {
         waveCount: st.waveCount,
         bossTimes: st.bossTimes,
         bossKinds: st.bossPlan.map((p) => p.kind),
+        bossKind: st.bossKind,
+        bossCycle: st.bossCycle,
+        bossScale: st.bossScale,
+        bossCycleLabel: st.bossCycleLabel,
+        bossHpMul: st.bossHpMul,
         pool: st.pool.map(([t, w]) => [t, Math.round(w * 100) / 100]),
         maxEnemies: st.maxEnemies,
         batch: st.batch,
         hpMul: st.hpMul,
+        dmgMul: st.dmgMul,
+        bossDmgMul: st.bossDmgMul,
         goldMul: st.goldMul,
       };
     },
+    /** Ten-boss catalog with each boss's three moves, for tests/screenshots. */
+    bossCatalog: () =>
+      BOSS_KINDS.map((kind, index) => ({
+        index,
+        kind,
+        name: BOSS_LABEL[kind],
+        moves: movesFor(kind).map((m) => ({ id: m.id, name: m.name, effect: m.effect, shape: m.shape })),
+      })),
+    /** Force a boss's size multiplier (screenshots: 1× vs 1.5× comparison). */
+    spawnBossScaled: (kind, scaleMul, x, z) => {
+      if (!arena) return false;
+      arena.spawnBoss(kind, { x, z, scaleMul });
+      return true;
+    },
+    hazardInfo: () =>
+      arena
+        ? {
+            zones: arena.zones.length,
+            shockwaves: arena.shockwaves.length,
+            lasers: arena.lasers.length,
+            pulls: arena.pulls.length,
+            chains: arena.chains.length,
+            strikes: arena.strikes.length,
+            bullets: arena.bullets.length,
+          }
+        : null,
     /** Measure the floor tile's wrap edges against an interior baseline. */
     seamStats: () => {
       if (!arena) return null;

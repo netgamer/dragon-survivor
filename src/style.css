@@ -529,7 +529,7 @@ body.in-battle #app {
 
 .stage {
   flex: 0 0 auto;
-  width: 55px;
+  width: 60px;
   padding: 6px 4px 5px;
   display: grid;
   justify-items: center;
@@ -570,6 +570,12 @@ body.in-battle #app {
   font-weight: 900;
   line-height: 1;
   color: #ffb4d8;
+}
+
+/* 거대화 ×1.5 badge on the repeated bosses of the endless ladder */
+.stage-boss.is-cycle {
+  font-size: 8px;
+  color: #ffd27a;
 }
 
 .stage.is-on {

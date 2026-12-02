@@ -685,54 +685,95 @@ await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · �
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
 });
 
-/* ------------------------------------------- 11. 30-stage ladder & scaling -- */
-await phase('모바일 — 30 스테이지 사다리 · 해금 · 난이도 스케일', MOBILE, async ({ page, errors, goto }) => {
+/* ------------------------------ 11. endless ladder · boss wheel · scaling -- */
+await phase('모바일 — 무제한 스테이지 사다리 · 10종 보스 휠 · 1.5배 스케일', MOBILE, async ({ page, errors, goto }) => {
   await goto();
   await page.waitForTimeout(600);
   const cards = await page.$$eval('#stageStrip .stage', (els) => els.length);
   const locked = await page.$$eval('#stageStrip .stage.is-locked', (els) => els.length);
-  ok(cards === 30, `스테이지 카드 30개 (${cards})`);
-  ok(locked === 29, `처음에는 29개 잠김 (${locked})`);
+  ok(cards >= 12, `미리보기 포함 스테이지 카드 ${cards}개 (무제한)`);
+  ok(locked === cards - 1, `처음에는 1레벨만 열림 (${locked}/${cards} 잠김)`);
   const first = await page.evaluate(() => ({
     stage: window.__dragonSurvivor.state().stage,
     text: document.querySelector('#stageStrip .stage.is-on .stage-no')?.textContent,
     cta: document.querySelector('#battleBtn .cta-main')?.textContent,
+    tag: document.querySelector('#stageTag')?.textContent,
   }));
   ok(first.stage === 1 && first.text === '1', `스테이지 1 기본 선택 (${first.text})`);
   ok(/스테이지 1 출격/.test(first.cta), `출격 버튼이 선택 스테이지를 표시 (${first.cta})`);
+  ok(/∞/.test(first.tag), `무제한 표기 (${first.tag})`);
   const lockedTry = await page.evaluate(() => window.__dragonSurvivor.dev.selectStage(5));
   ok(lockedTry === false, '잠긴 스테이지는 선택되지 않음');
 
-  const s1 = await page.evaluate(() => window.__dragonSurvivor.dev.stageInfo(1));
-  const s30 = await page.evaluate(() => window.__dragonSurvivor.dev.stageInfo(30));
-  ok(s30.duration > s1.duration, `후반 스테이지가 더 길다 (${s1.duration}s → ${s30.duration}s)`);
-  ok(s30.maxEnemies > s1.maxEnemies + 100, `동시 적 상한 급증 (${s1.maxEnemies} → ${s30.maxEnemies})`);
-  ok(s30.batch > s1.batch, `웨이브 규모 증가 (${s1.batch} → ${s30.batch}기)`);
-  ok(s30.bossKinds.length >= 3, `최종 스테이지 보스 편성 ${s30.bossKinds.length}명 (${s30.bossKinds.join(', ')})`);
-  const t1 = s1.pool.map((p) => p[0]);
-  const t30 = s30.pool.map((p) => p[0]);
-  ok(t1.length <= 4 && t30.length >= 8, `몹 종류 확장 (S1 ${t1.length}종 → S30 ${t30.length}종)`);
+  // the boss wheel: 1 · 11 · 21 · 31 are the same boss at ×1, ×1.5, ×2.25, ×3.375
+  const wheel = await page.evaluate(() => [1, 11, 21, 31, 41, 10, 20].map((n) => window.__dragonSurvivor.dev.stageInfo(n)));
+  const s1 = wheel[0];
+  const s11 = wheel[1];
+  const s21 = wheel[2];
+  const s31 = wheel[3];
   ok(
-    ['imp', 'orc', 'wisp', 'gargoyle', 'knight'].every((t) => t30.includes(t)),
-    '신규 몹 5종이 후반 풀에 포함'
+    [s1, s11, s21, s31].every((s) => s.bossKind === 'goblin-king'),
+    `1·11·21·31 보스 종류 동일 (${[s1, s11, s21, s31].map((s) => s.bossKind).join(' / ')})`
   );
-  ok(s30.hpMul > s1.hpMul * 4, `적 체력 스케일 (×${s1.hpMul.toFixed(2)} → ×${s30.hpMul.toFixed(2)})`);
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  ok(near(s11.bossScale, 1.5) && near(s21.bossScale, 2.25) && near(s31.bossScale, 3.375),
+    `10레벨마다 1.5배 크기 (${s1.bossScale} / ${s11.bossScale} / ${s21.bossScale} / ${s31.bossScale})`);
+  ok(s11.bossHpMul > s1.bossHpMul * 2 && s21.bossHpMul > s11.bossHpMul && s31.bossHpMul > s21.bossHpMul,
+    `보스 체력도 함께 상승 (×${s1.bossHpMul.toFixed(2)} / ×${s11.bossHpMul.toFixed(2)} / ×${s21.bossHpMul.toFixed(2)} / ×${s31.bossHpMul.toFixed(2)})`);
+  ok(wheel[4].bossScale <= 4, `고레벨 보스 크기 캡 (Lv.41 ×${wheel[4].bossScale})`);
+  ok(wheel[5].bossKind === 'void-dragon' && wheel[6].bossKind === 'void-dragon',
+    `10·20레벨은 공허 드래곤 (${wheel[5].bossKind} / ${wheel[6].bossKind})`);
+  ok(s1.duration < s21.duration, `후반 레벨이 더 길다 (${s1.duration}s → ${s21.duration}s)`);
+  ok(s1.bossKinds.length === 1 && s21.bossKinds.length >= 3, `보스 편성 확장 (${s1.bossKinds.length} → ${s21.bossKinds.length})`);
+  ok(s1.bossKinds[0] === 'goblin-king' && s21.bossKinds[s21.bossKinds.length - 1] === 'goblin-king',
+    '각 레벨의 주인공 보스가 마지막에 등장');
+
+  // normal monsters: a constant HP step and a meaningful attack step every level
+  const curve = await page.evaluate(() => [1, 2, 3, 4, 5, 10, 11, 21, 31].map((n) => window.__dragonSurvivor.dev.stageInfo(n)));
+  const hpSteps = curve.slice(0, 5).map((s, i) => (i ? s.hpMul - curve[i - 1].hpMul : 0)).slice(1);
+  ok(hpSteps.every((d) => Math.abs(d - hpSteps[0]) < 1e-6), `챕터 내 체력 상승 폭 일정 (${hpSteps.map((d) => d.toFixed(2)).join(', ')})`);
+  const dmgSeq = curve.map((s) => s.dmgMul);
+  const dmgMono = dmgSeq.every((d, i) => i === 0 || d > dmgSeq[i - 1]);
+  ok(dmgMono, `레벨마다 적 공격력 상승 (${dmgSeq.map((d) => d.toFixed(2)).join(' → ')})`);
+  ok(dmgSeq[4] > dmgSeq[0] * 1.4, `스테이지 5 공격력이 유의미하게 상승 (×${dmgSeq[4].toFixed(2)})`);
+  ok(curve[6].bossDmgMul > curve[0].bossDmgMul * 1.8, `보스 공격력도 함께 상승 (×${curve[0].bossDmgMul.toFixed(2)} → ×${curve[6].bossDmgMul.toFixed(2)})`);
 
   const unlocked = await page.evaluate(() => window.__dragonSurvivor.dev.clearStage(1));
   ok(unlocked === 2, `S1 클리어 → S2 해금 (${unlocked})`);
   const after = await page.evaluate(() => window.__dragonSurvivor.state());
   ok(after.progress.cleared === 1 && after.stage === 2, `진행 저장 (cleared=${after.progress.cleared}, selected=${after.stage})`);
   const openNow = await page.$$eval('#stageStrip .stage.is-locked', (els) => els.length);
-  ok(openNow === 28, `해금 후 잠김 28개 (${openNow})`);
+  ok(openNow === cards - 2, `해금 후 잠김 하나 감소 (${openNow})`);
+
+  // a repeated boss carries its name and its 거대화 badge on the level card
+  await page.evaluate(() => window.__dragonSurvivor.dev.clearStage(10));
+  const card11 = await page.evaluate(() => {
+    const el = document.querySelector('#stageStrip .stage[data-stage="11"]');
+    return el ? { text: el.textContent.replace(/\s+/g, ' ').trim(), title: el.title, disabled: el.disabled } : null;
+  });
+  ok(!!card11 && card11.disabled === false, '11레벨 카드가 열림');
+  ok(/고블린 대왕/.test(card11.text) && /×1\.5/.test(card11.text), `11레벨 카드에 보스 이름·거대화 표기 (${card11.text})`);
+  ok(/거대화 ×1\.5/.test(card11.title), `카드 툴팁에 거대화 정보 (${card11.title})`);
 
   // the selected stage reaches the arena, theme included
   await page.evaluate(() => window.__dragonSurvivor.startBattle());
-  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.stage === 2, null, { timeout: 25000 });
-  const run2 = await page.evaluate(() => {
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.4, null, { timeout: 25000 });
+  const run11 = await page.evaluate(() => {
     const a = window.__dragonSurvivor.arena;
-    return { stage: a.stage.n, duration: a.stage.duration, name: a.stage.name, theme: a.theme.id };
+    const b = a.spawnBoss('goblin-king', { x: a.hero.x + 3.2, z: a.hero.z });
+    return {
+      stage: a.stage.n,
+      scale: a.stage.bossScale,
+      camZoom: a.camZoom,
+      bossScaleMul: b.scaleMul,
+      groupScale: b.group.scale.x,
+      radius: b.radius,
+    };
   });
-  ok(run2.stage === 2 && run2.duration === 62, `선택한 S2로 출격 (${run2.name}, ${run2.duration}s)`);
+  ok(run11.stage === 11 && near(run11.scale, 1.5), `선택한 S11 출격 (배율 ×${run11.scale})`);
+  ok(near(run11.bossScaleMul, 1.5) && run11.groupScale > 0.62 * 1.4, `S11 보스가 실제로 1.5배 크게 소환 (${run11.groupScale.toFixed(2)})`);
+  ok(run11.radius > 1.15 * 0.62 * 1.3, `보스 충돌 반지름도 확대 (${run11.radius.toFixed(2)})`);
+  ok(run11.camZoom > 1.02, `거대 보스에 맞춰 카메라가 살짝 물러남 (×${run11.camZoom.toFixed(2)})`);
 
   const theme = await page.evaluate(() => {
     const A = window.__dragonSurvivor;
@@ -742,12 +783,169 @@ await phase('모바일 — 30 스테이지 사다리 · 해금 · 난이도 스�
     return { okSelect };
   });
   await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.stage === 16, null, { timeout: 25000 });
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.3, null, { timeout: 25000 });
   const themed = await page.evaluate(() => {
     const a = window.__dragonSurvivor.arena;
     return { stage: a.stage.n, theme: a.theme.id, bg: a.scene.background.getHex(), sky: a.theme.sky };
   });
   ok(theme.okSelect && themed.stage === 16 && themed.theme === 'storm', `S16 테마 적용 (${themed.theme})`);
   ok(themed.bg === themed.sky, '스테이지 테마가 배경색에 반영');
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ------------------------------------------- 11b. ten bosses, ten patterns -- */
+await phase('모바일 — 10종 보스 · 각 3개 고유 공격 패턴', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  const catalog = await page.evaluate(() => window.__dragonSurvivor.dev.bossCatalog());
+  ok(catalog.length === 10, `보스 10종 (${catalog.map((c) => c.name).join(', ')})`);
+  ok(catalog.every((c) => c.moves.length === 3), '모든 보스가 공격 패턴 3개 보유');
+  const signatures = catalog.map((c) => c.moves.map((m) => `${m.effect}:${m.shape}`).sort().join('|'));
+  ok(new Set(signatures).size === 10, `보스마다 서로 다른 패턴 조합 (${new Set(signatures).size}/10)`);
+  ok(
+    ['abyss-hydra', 'dune-scorpion', 'thunder-griffin', 'iron-titan', 'void-dragon'].every((k) =>
+      catalog.some((c) => c.kind === k)
+    ),
+    '신규 5종 보스가 카탈로그에 포함'
+  );
+  const effects = new Set(catalog.flatMap((c) => c.moves.map((m) => m.effect)));
+  ok(
+    ['breath3', 'zone', 'chain', 'ringstrikes', 'shockwave', 'laser', 'pull', 'rift'].every((e) => effects.has(e)),
+    `신규 공격 메커니즘 8종 구현 (${[...effects].length}종)`
+  );
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ---------------------------- 11c. every boss actually performs its moves -- */
+await phase('모바일 — 보스 10종 실전: 모델·예고·공격 실행', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    A.dev.clearStage(3);
+    A.dev.selectStage(4);
+    A.startBattle();
+  });
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.3, null, { timeout: 30000 });
+  const report = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    const catalog = window.__dragonSurvivor.dev.bossCatalog();
+    a.timeScale = 0;
+    a.spawnCd = 1e9;
+    a.hp = a.maxHp = 1e9;
+    // keep the clock from scheduling the stage's own bosses mid-measurement
+    a.stage.bossTimes = [];
+    a.stage.duration = 99999;
+    const out = [];
+    for (const kind of catalog.map((c) => c.kind)) {
+      for (const b of [...a.bosses]) {
+        a.removeBossBody(b);
+        a.bosses.splice(a.bosses.indexOf(b), 1);
+      }
+      a.enemies.forEach((e) => (e.active = false));
+      a.strikes = [];
+      a.chains = [];
+      a.shockwaves = [];
+      a.lasers = [];
+      a.pulls = [];
+      a.clearZones();
+      a.telegraph.clear();
+      const b = a.spawnBoss(kind, { x: a.hero.x + 2.6, z: a.hero.z - 2.6, scaleMul: 1 });
+      const moves = catalog.find((c) => c.kind === kind).moves;
+      const row = { kind, parts: Object.keys(b.parts || {}).length, moves: [] };
+      for (const m of moves) {
+        a.strikes = [];
+        a.chains = [];
+        a.shockwaves = [];
+        a.lasers = [];
+        a.pulls = [];
+        a.clearZones();
+        a.telegraph.clear();
+        a.bullets = [];
+        b.cds = {};
+        b.state = 'walk';
+        b.atkCd = 1e9;
+        b.dashing = null;
+        b.spiraling = null;
+        const tgt = moves.find((x) => x.id === m.id);
+        const started = a.startBossMove(b, 1, tgt.id);
+        const telegraph = !!(b.telegraph && b.telegraph.root && b.telegraph.root.visible);
+        const x0 = b.x;
+        const z0 = b.z;
+        for (let i = 0; i < 60; i++) a.update(1 / 30);
+        const hz = {
+          zones: a.zones.length,
+          shockwaves: a.shockwaves.length,
+          lasers: a.lasers.length,
+          pulls: a.pulls.length,
+          strikes: a.strikes.length,
+          bullets: a.bullets.length,
+        };
+        const fired = Object.values(hz).some((v) => v > 0) || Math.hypot(b.x - x0, b.z - z0) > 0.15 || b.state !== 'windup';
+        row.moves.push({ id: m.id, effect: m.effect, telegraph, fired, hz });
+      }
+      out.push(row);
+    }
+    return out;
+  });
+  ok(report.length === 10, `10종 보스 전부 소환 (${report.length})`);
+  ok(report.every((r) => r.parts >= 4), `모든 보스 3D 파츠 구성 (${report.map((r) => r.parts).join(',')})`);
+  const allMoves = report.flatMap((r) => r.moves);
+  ok(allMoves.length === 30, `30개 공격 패턴 실행 (${allMoves.length})`);
+  ok(allMoves.every((m) => m.fired), `모든 패턴이 실제 공격으로 이어짐 (${allMoves.filter((m) => !m.fired).map((m) => m.id).join(', ') || '전부 성공'})`);
+  ok(allMoves.filter((m) => m.telegraph).length >= 12, `바닥 예고가 있는 패턴 ${allMoves.filter((m) => m.telegraph).length}개`);
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ----------------------------------- 11d. stage-5 crowd damage is real -- */
+await phase('모바일 — 스테이지 5 군중 피해 밸런스 (체력 업그레이드 없이)', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    A.dev.clearStage(4);
+    A.dev.selectStage(5);
+    A.startBattle();
+  });
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.3, null, { timeout: 30000 });
+  const sim = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.timeScale = 0;
+    a.paused = false;
+    a.spawnCd = 1e9;
+    a.enemies.forEach((e) => (e.active = false));
+    for (const b of [...a.bosses]) {
+      a.removeBossBody(b);
+      a.bosses.splice(a.bosses.indexOf(b), 1);
+    }
+    a.hp = a.maxHp;
+    a.shield = 0;
+    a.hero.invuln = 0;
+    a.hero.contactCd = 0;
+    const start = a.hp;
+    const maxHp = a.maxHp;
+    let n = 0;
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const e = a.spawnEnemy('goblin', { x: a.hero.x + Math.sin(ang) * 0.55, z: a.hero.z + Math.cos(ang) * 0.55 });
+      if (e) {
+        e.hp = e.maxHp = 1e9;
+        e.speed = 0;
+        n++;
+      }
+    }
+    for (let i = 0; i < 150; i++) a.update(1 / 30);
+    return {
+      start,
+      maxHp,
+      hp: a.hp,
+      lost: start - a.hp,
+      ended: a.ended,
+      dmgMul: a.stage.dmgMul,
+      enemyDmg: a.enemies.find((e) => e.active)?.dmg ?? 0,
+      spawned: n,
+    };
+  });
+  ok(sim.spawned >= 6, `스테이지 5에 몹 ${sim.spawned}마리 밀집`);
+  ok(sim.dmgMul > 1.4, `스테이지 5 적 공격력 배율 ×${sim.dmgMul.toFixed(2)}`);
+  ok(sim.ended || sim.lost > sim.maxHp * 0.3, `5초 군중 속에서 체력이 눈에 띄게 감소 (${sim.start} → ${Math.max(0, sim.hp)} / ${Math.round((sim.lost / sim.maxHp) * 100)}%)`);
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
 });
 
