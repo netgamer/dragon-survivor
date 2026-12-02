@@ -107,6 +107,8 @@ export class Meta {
     this.wins = 0;
     this.pulls = 0;
     this.pending = [];
+    /** Stage progress: highest cleared stage + the stage selected on home. */
+    this.progress = { cleared: 0, selected: 1 };
     this.created = 0;
     this.load();
   }
@@ -136,7 +138,16 @@ export class Meta {
       this.wins = clampInt(stored.wins, 1e9);
       this.pulls = clampInt(stored.pulls, 1e9);
       this.pending = Array.isArray(stored.pending) ? stored.pending.filter((p) => p && p.uid && p.egg) : [];
+      const pr = stored.progress && typeof stored.progress === 'object' ? stored.progress : {};
+      this.progress = {
+        cleared: clampInt(pr.cleared, 99),
+        selected: Math.max(1, clampInt(pr.selected, 99) || 1),
+      };
       this.created = Number(stored.created) || 0;
+    }
+    // never leave the selection on a stage the player has not unlocked
+    if (this.progress.selected > this.progress.cleared + 1) {
+      this.progress.selected = Math.max(1, this.progress.cleared + 1);
     }
     if (!this.dragons.length) this.seedStarter();
     if (!this.findDragon(this.activeId)) {
@@ -166,6 +177,7 @@ export class Meta {
           wins: this.wins,
           pulls: this.pulls,
           pending: this.pending,
+          progress: this.progress,
           created: this.created || Date.now(),
         })
       );
@@ -285,6 +297,42 @@ export class Meta {
     return true;
   }
 
+  /* -------------------------------------------------------------- stages -- */
+
+  stageCleared(n) {
+    return Number(n) <= this.progress.cleared;
+  }
+
+  stageUnlocked(n) {
+    return Number(n) <= Math.max(1, this.progress.cleared + 1);
+  }
+
+  /** Choose the stage the next run starts from (only unlocked stages). */
+  selectStage(n) {
+    const v = Math.max(1, Math.floor(Number(n) || 1));
+    if (!this.stageUnlocked(v)) return false;
+    this.progress.selected = v;
+    this.save();
+    return true;
+  }
+
+  /**
+   * Record a clear. Returns the stage that was newly unlocked (or null when
+   * the player replayed an older stage). The next stage becomes the selection
+   * so [다시 출격] naturally moves the run forward.
+   */
+  completeStage(n) {
+    const v = Math.max(1, Math.floor(Number(n) || 1));
+    let unlocked = null;
+    if (v > this.progress.cleared) {
+      this.progress.cleared = v;
+      unlocked = v + 1;
+    }
+    if (this.progress.selected <= v) this.progress.selected = v + 1;
+    this.save();
+    return unlocked;
+  }
+
   /* -------------------------------------------------------------- records -- */
 
   recordRun({ time = 0, wave = 1, kills = 0, level = 1, win = false } = {}) {
@@ -314,6 +362,7 @@ export class Meta {
     this.wins = 0;
     this.pulls = 0;
     this.pending = [];
+    this.progress = { cleared: 0, selected: 1 };
     this.seedStarter();
     this.save();
   }

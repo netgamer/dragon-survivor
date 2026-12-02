@@ -213,6 +213,158 @@ export class RingField {
   }
 }
 
+/* ---------------------------------------------------------- telegraphs -- */
+
+/**
+ * Ground attack warnings for boss skills: a filled circle, a cone or a strike
+ * lane that swells and brightens while the boss winds up, then disappears.
+ *
+ * Shapes come from a small geometry cache keyed by arc, so a new attack never
+ * allocates: one group per slot, two textured-free meshes per group.
+ */
+export class TelegraphField {
+  constructor(scene, { slots = 8 } = {}) {
+    this.geoCache = new Map();
+    this.slots = [];
+    for (let i = 0; i < slots; i++) {
+      const root = new THREE.Group();
+      root.visible = false;
+      root.renderOrder = 2;
+      const mk = (geo) => {
+        const m = new THREE.Mesh(
+          geo,
+          new THREE.MeshBasicMaterial({
+            color: 0xff6a3c,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            depthTest: true,
+            toneMapped: false,
+            side: THREE.DoubleSide,
+          })
+        );
+        m.rotation.x = Math.PI / 2;
+        root.add(m);
+        return m;
+      };
+      const fill = mk(this._circleGeo(Math.PI * 2));
+      const outline = mk(this._ringGeo(Math.PI * 2));
+      scene.add(root);
+      this.slots.push({ root, fill, outline, life: 0, max: 1, mode: 'circle', radius: 1 });
+    }
+  }
+
+  _circleGeo(arc) {
+    const key = `c${arc.toFixed(3)}`;
+    let g = this.geoCache.get(key);
+    if (!g) {
+      // bisector points to +Z once the mesh is rotated into the ground plane
+      g = new THREE.CircleGeometry(1, Math.max(12, Math.ceil(arc * 14)), Math.PI / 2 - arc / 2, arc);
+      this.geoCache.set(key, g);
+    }
+    return g;
+  }
+
+  _ringGeo(arc) {
+    const key = `r${arc.toFixed(3)}`;
+    let g = this.geoCache.get(key);
+    if (!g) {
+      g = new THREE.RingGeometry(0.93, 1, Math.max(16, Math.ceil(arc * 20)), 1, Math.PI / 2 - arc / 2, arc);
+      this.geoCache.set(key, g);
+    }
+    return g;
+  }
+
+  /**
+   * @param opts { shape:'circle'|'cone'|'line', x, z, radius, arc, length, width,
+   *               dur, color, angle }
+   * `angle` is the world yaw the shape faces (0 = +Z), for cones and lanes.
+   */
+  spawn(opts) {
+    const s = this.slots.find((r) => r.life <= 0) || this.slots[0];
+    const c = _color(opts.color ?? 0xff6a3c);
+    s.life = s.max = Math.max(0.15, opts.dur || 0.8);
+    s.mode = opts.shape || 'circle';
+    s.radius = opts.radius || 1;
+    s.root.visible = true;
+    s.root.position.set(opts.x, 0.06, opts.z);
+    s.root.rotation.set(0, opts.angle || 0, 0);
+    s.fill.material.color.copy(c);
+    s.outline.material.color.copy(c);
+    s.fill.material.opacity = 0.08;
+    s.outline.material.opacity = 0.4;
+    if (s.mode === 'line') {
+      const len = opts.length || 8;
+      const w = opts.width || 1.6;
+      s.fill.geometry = this._lineGeo();
+      s.fill.scale.set(w, len, 1);
+      s.fill.position.set(0, len / 2, 0);
+      s.outline.geometry = this._lineGeo();
+      s.outline.scale.set(w * 0.16, len, 1);
+      s.outline.position.set(0, len / 2, 0);
+    } else if (s.mode === 'cone') {
+      const arc = Math.max(0.2, Math.min(Math.PI * 2, opts.arc || 1.2));
+      s.fill.geometry = this._circleGeo(arc);
+      s.fill.scale.setScalar(s.radius);
+      s.fill.position.set(0, 0, 0);
+      s.outline.geometry = this._ringGeo(arc);
+      s.outline.scale.setScalar(s.radius);
+      s.outline.position.set(0, 0, 0);
+    } else {
+      s.fill.geometry = this._circleGeo(Math.PI * 2);
+      s.fill.scale.setScalar(s.radius);
+      s.fill.position.set(0, 0, 0);
+      s.outline.geometry = this._ringGeo(Math.PI * 2);
+      s.outline.scale.setScalar(s.radius);
+      s.outline.position.set(0, 0, 0);
+    }
+    return s;
+  }
+
+  _lineGeo() {
+    let g = this.geoCache.get('line');
+    if (!g) {
+      g = new THREE.PlaneGeometry(1, 1);
+      this.geoCache.set('line', g);
+    }
+    return g;
+  }
+
+  update(dt) {
+    for (const s of this.slots) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.root.visible = false;
+        continue;
+      }
+      const p = 1 - s.life / s.max;
+      const pulse = s.mode === 'circle' ? 1 + Math.sin(p * Math.PI) * 0.02 : 1;
+      s.root.scale.setScalar(pulse);
+      s.fill.material.opacity = 0.07 + Math.pow(p, 0.8) * 0.3;
+      s.outline.material.opacity = 0.32 + p * 0.55 + Math.sin(p * 18) * 0.06;
+    }
+  }
+
+  clear() {
+    for (const s of this.slots) {
+      s.life = 0;
+      s.root.visible = false;
+    }
+  }
+
+  dispose() {
+    for (const s of this.slots) {
+      s.fill.material.dispose();
+      s.outline.material.dispose();
+      s.root.removeFromParent();
+    }
+    this.geoCache.forEach((g) => g.dispose());
+    this.geoCache.clear();
+  }
+}
+
 /* --------------------------------------------------------------- utils -- */
 
 const _cache = new Map();

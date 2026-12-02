@@ -383,5 +383,12 @@ export function buildTerrain({ renderer, scene, rng = Math.random }) {
     group.removeFromParent();
   }
 
-  return { group, floor, update, dispose };
+  /** Recolour the floor and the sigils for the current stage region. */
+  function tint(theme) {
+    if (!theme) return;
+    floorMat.color.setHex(theme.floor ?? 0xffffff);
+    sigilMat.color.setHex(theme.sigil ?? 0x8b6cff);
+  }
+
+  return { group, floor, update, dispose, tint };
 }

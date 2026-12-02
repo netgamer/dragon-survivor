@@ -18,6 +18,7 @@ import { dragonThumb, clearThumbs, BLANK } from './dragon-thumb.js';
 import { mountAura, stopAuras, auraSeed, auraStats } from './dragon-aura.js';
 import { computeStats, partBonuses, ELEMENTS, RARITY_LABEL } from './game/stats.js';
 import { Arena } from './game/arena.js';
+import { stageDef, STAGE_COUNT } from './game/stages.js';
 import { ads } from './toss/ads.js';
 import { initSafeArea } from './toss/safe-area.js';
 
@@ -94,9 +95,10 @@ const el = {
   killChip: $('#killChip'),
   runGold: $('#runGold'),
   pauseBtn: $('#pauseBtn'),
-  bossBar: $('#bossBar'),
-  bossName: $('#bossName'),
-  bossFill: $('#bossFill'),
+  bossGroup: $('#bossGroup'),
+  stageStrip: $('#stageStrip'),
+  stageTag: $('#stageTag'),
+  stageDesc: $('#stageDesc'),
   joyHint: $('#joyHint'),
   // modals
   levelup: $('#levelup'),
@@ -151,6 +153,7 @@ let battleActive = false;
 let runReviveUsed = false;
 let pendingResult = null;
 let adBusy = false;
+let lastBossSig = '';
 
 const roulette = new Roulette({
   el: el.roulette,
@@ -339,7 +342,46 @@ function renderHome() {
   el.bestTime.textContent = fmtTime(meta.best.time);
   el.bestWave.textContent = String(meta.best.wave);
   el.bestKills.textContent = fmtNum(meta.best.kills);
-  el.ctaSub.textContent = `기본 공격 ${element.basicName} · 3분 생존`;
+  renderStages();
+  updateCta();
+}
+
+/* --------------------------------------------------------------- stages -- */
+
+function updateCta() {
+  const st = stageDef(meta.progress.selected);
+  const main = el.battleBtn.querySelector('.cta-main');
+  if (main) main.textContent = `스테이지 ${st.n} 출격`;
+  el.ctaSub.textContent = `${st.name} · 보스 ${st.bossPlan.length} · ${st.duration}초 생존`;
+}
+
+/** Horizontal stage ladder: cleared, current and locked stages at a glance. */
+function renderStages() {
+  const cleared = meta.progress.cleared;
+  const sel = meta.progress.selected;
+  el.stageTag.textContent = `${Math.min(cleared, STAGE_COUNT)} / ${STAGE_COUNT}`;
+  el.stageStrip.innerHTML = Array.from({ length: STAGE_COUNT }, (_, i) => {
+    const n = i + 1;
+    const st = stageDef(n);
+    const unlocked = meta.stageUnlocked(n);
+    const done = meta.stageCleared(n);
+    const on = n === sel;
+    return `<button type="button" role="option" aria-selected="${on}" data-stage="${n}"
+      class="stage${on ? ' is-on' : ''}${done ? ' is-done' : ''}${unlocked ? '' : ' is-locked'}"
+      ${unlocked ? '' : 'disabled'} title="S${n} ${esc(st.name)}">
+      <span class="stage-no">${n}</span>
+      <span class="stage-name">${esc(st.name)}</span>
+      <span class="stage-boss">${done ? '✓' : unlocked ? `👑${st.bossPlan.length}` : '🔒'}</span>
+    </button>`;
+  }).join('');
+  const st = stageDef(sel);
+  el.stageDesc.textContent = `S${sel} ${st.name} · ${st.theme.ko} · 보스 ${st.bossNames.join(' / ')}`;
+  // keep the selected card in view without scrolling the page itself
+  const idx = Math.max(0, sel - 1);
+  const cardW = 62;
+  if (el.stageStrip.clientWidth > 0) {
+    el.stageStrip.scrollLeft = Math.max(0, idx * cardW - el.stageStrip.clientWidth / 2 + cardW / 2);
+  }
 }
 
 /* -------------------------------------------------------------- upgrade -- */
@@ -733,6 +775,7 @@ function ensureArena() {
     meta,
     sfx,
     perms: meta.perms,
+    stage: stageDef(meta.progress.selected),
     onHud: updateHud,
     onLevelUp: showLevelUp,
     onEnd: onBattleEnd,
@@ -750,13 +793,16 @@ function startBattle() {
   runReviveUsed = false;
   const a = ensureArena();
   if (!a) return;
+  a.setStage(stageDef(meta.progress.selected));
   setTab('home');
   el.battle.hidden = false;
   el.battle.setAttribute('aria-hidden', 'false');
   document.body.classList.add('in-battle');
   el.joyHint.classList.add('show');
   setTimeout(() => el.joyHint.classList.remove('show'), 2600);
-  el.bossBar.hidden = true;
+  el.bossGroup.hidden = true;
+  el.bossGroup.innerHTML = '';
+  lastBossSig = '';
   updateHud(a.hudState());
   a.start();
   battleActive = true;
@@ -793,14 +839,32 @@ function updateHud(s) {
   el.xpFill.style.width = `${Math.min(100, (s.xp / Math.max(1, s.xpNeed)) * 100)}%`;
   el.lvNum.textContent = String(s.level);
   el.timer.textContent = fmtTime(s.time);
-  el.waveChip.textContent = `웨이브 ${s.wave}`;
+  el.waveChip.textContent = `S${s.stage} · 웨이브 ${s.wave}`;
   el.killChip.textContent = `☠ ${s.kills}`;
   el.runGold.textContent = `💰 ${s.gold}  💎 ${s.gems}`;
-  const bossOn = !!s.bossName;
-  el.bossBar.hidden = !bossOn;
+  const bossOn = s.bosses && s.bosses.length > 0;
+  const sig = bossOn ? s.bosses.map((b) => `${b.kind}:${b.name}`).join('|') : '';
+  if (sig !== lastBossSig) {
+    lastBossSig = sig;
+    el.bossGroup.hidden = !bossOn;
+    el.bossGroup.classList.toggle('multi', bossOn && s.bosses.length > 1);
+    el.bossGroup.innerHTML = bossOn
+      ? s.bosses
+          .map(
+            (b) => `<div class="bossbar" data-kind="${b.kind}">
+              <span>${esc(b.name)}</span>
+              <div class="bossbar-track"><i style="width:${Math.max(0, b.hpPct * 100)}%"></i></div>
+            </div>`
+          )
+          .join('')
+      : '';
+  }
   if (bossOn) {
-    el.bossName.textContent = s.bossName;
-    el.bossFill.style.width = `${Math.max(0, s.bossHpPct * 100)}%`;
+    const bars = el.bossGroup.querySelectorAll('.bossbar');
+    s.bosses.forEach((b, i) => {
+      const fill = bars[i] && bars[i].querySelector('.bossbar-track i');
+      if (fill) fill.style.width = `${Math.max(0, b.hpPct * 100)}%`;
+    });
   }
 }
 
@@ -834,11 +898,6 @@ function pickLevelUp(id) {
 
 function onBattleEvent(name, data) {
   if (name === 'bossSpawn') {
-    if (data && data.name) {
-      el.bossName.textContent = data.name;
-      el.bossBar.hidden = false;
-      el.bossFill.style.width = '100%';
-    }
     toast(`⚠️ ${data?.name || '보스'} 등장!`, 2200);
   }
 }
@@ -866,13 +925,24 @@ function onBattleEnd(res) {
 function claimResult(res) {
   if (!res || res.claimed) return;
   res.claimed = true;
-  res.goldReward = Math.round(res.gold + res.time * 2);
-  res.gemReward = Math.round(res.gems + 8 + res.kills / 25 + (res.win ? 45 : 0) + (res.wave - 1) * 2);
+  const st = stageDef(res.stage || 1);
+  const firstClear = res.win && !meta.stageCleared(res.stage || 1);
+  res.goldReward = Math.round((res.gold + res.time * 2) * st.goldMul);
+  res.gemReward = Math.round(
+    (res.gems + 8 + res.kills / 25 + (res.win ? 45 : 0) + (res.wave - 1) * 2) * st.gemMul +
+      (firstClear ? st.firstClearGems : 0)
+  );
   meta.addGold(res.goldReward);
   meta.addGems(res.gemReward);
   meta.recordRun({ time: res.time, wave: res.wave, kills: res.kills, level: res.level, win: res.win });
+  if (res.win) {
+    res.unlocked = meta.completeStage(res.stage || 1);
+    res.firstClear = firstClear;
+  }
   meta.save();
   updateWallet();
+  renderStages();
+  updateCta();
 }
 
 /** Settle a result the player walked away from without reviving. */
@@ -883,22 +953,26 @@ function settlePendingResult() {
 }
 
 function paintResult(res) {
-  el.resEyebrow.textContent = res.win ? 'VICTORY' : 'GAME OVER';
+  const stageNo = res.stage || 1;
+  const st = stageDef(stageNo);
+  el.resEyebrow.textContent = res.win ? `STAGE ${stageNo} CLEAR` : `STAGE ${stageNo} FAILED`;
   el.resEyebrow.className = `res-eyebrow ${res.win ? 'win' : ''}`;
-  el.resTitle.textContent = res.win ? '전장을 정리했습니다!' : '쓰러졌습니다';
+  el.resTitle.textContent = res.win ? `${st.name} 정리 완료!` : '쓰러졌습니다';
   el.resSub.textContent = res.win
-    ? '용암 골렘을 쓰러뜨리고 3분의 전장을 지켜냈어요.'
+    ? res.unlocked && res.unlocked <= STAGE_COUNT
+      ? `스테이지 ${res.unlocked} 해금! 바로 다음 전장에 도전할 수 있어요.`
+      : '이미 정리한 전장입니다 · 더 높은 스테이지에 도전해 보세요.'
     : res.reason === 'quit'
       ? '전장에서 후퇴했습니다.'
       : '더 강해져서 다시 도전해 보세요.';
   el.resTime.textContent = fmtTime(res.time);
-  el.resWave.textContent = String(res.wave);
+  el.resWave.textContent = `${res.wave}/${res.waveCount || res.wave}`;
   el.resKills.textContent = String(res.kills);
   el.resLevel.textContent = String(res.level);
   el.resGold.textContent = res.claimed ? `+${res.goldReward}` : '—';
   el.resGem.textContent = res.claimed ? `+${res.gemReward}` : '—';
   el.resNote.textContent = res.claimed
-    ? `전투 골드 ${res.gold} + 생존 보너스 · 다음 판 영구 강화에 쓰세요`
+    ? `전투 골드 ${res.gold} + 생존 보너스${res.firstClear ? ' + 첫 클리어 젬 보너스' : ''} · 다음 판 영구 강화에 쓰세요`
     : '광고를 끝까지 보면 그 자리에서 부활해 이번 판을 이어갈 수 있어요';
 }
 
@@ -950,6 +1024,17 @@ el.soundBtn.addEventListener('click', () => {
 });
 
 el.battleBtn.addEventListener('click', startBattle);
+
+el.stageStrip.addEventListener('click', (e) => {
+  const b = e.target.closest('.stage');
+  if (!b || b.disabled) return;
+  const n = Number(b.dataset.stage);
+  if (meta.selectStage(n)) {
+    sfx.click();
+    renderStages();
+    updateCta();
+  }
+});
 
 el.upList.addEventListener('click', (e) => {
   const b = e.target.closest('[data-buy]');
@@ -1163,6 +1248,9 @@ window.__dragonSurvivor = {
     battle: battleState(),
     perms: { ...meta.perms },
     best: { ...meta.best },
+    stage: meta.progress.selected,
+    progress: { ...meta.progress },
+    stages: STAGE_COUNT,
     levels: arena ? { ...arena.levels } : {},
     elapsed: arena ? arena.time : 0,
     ads: {
@@ -1227,9 +1315,128 @@ window.__dragonSurvivor = {
       renderDex();
       return d.id;
     },
-    spawnBoss: (kind) => {
-      if (arena) arena.spawnBoss(kind || 'goblin-king');
-      return !!arena;
+    spawnBoss: (kind, x, z) => {
+      if (!arena) return false;
+      arena.spawnBoss(kind || 'goblin-king', x === undefined ? {} : { x, z });
+      return true;
+    },
+    bossInfo: () =>
+      arena
+        ? arena.bosses.map((b) => ({
+            kind: b.kind,
+            name: b.name,
+            hp: b.hp,
+            maxHp: b.maxHp,
+            x: b.x,
+            z: b.z,
+            state: b.state,
+            move: b.move ? b.move.id : null,
+            pose: b.pose,
+            alive: b.alive,
+          }))
+        : [],
+    forceBossMove: (id) => {
+      if (!arena) return false;
+      const b = arena.bosses.find((x) => x.alive);
+      if (!b) return false;
+      b.cds = {};
+      arena.startBossMove(b, 1, id);
+      return b.move ? b.move.id : null;
+    },
+    forceBossMoveAll: (id) => {
+      if (!arena) return false;
+      for (const b of arena.bosses) {
+        if (!b.alive) continue;
+        b.cds = {};
+        arena.startBossMove(b, 1, id);
+      }
+      return true;
+    },
+    selectStage: (n) => {
+      const ok = meta.selectStage(n);
+      if (ok) {
+        renderStages();
+        updateCta();
+      }
+      return ok;
+    },
+    clearStage: (n) => {
+      const unlocked = meta.completeStage(n);
+      renderStages();
+      updateCta();
+      return unlocked;
+    },
+    stageInfo: (n) => {
+      const st = stageDef(n || meta.progress.selected);
+      return {
+        n: st.n,
+        name: st.name,
+        theme: st.theme.ko,
+        duration: st.duration,
+        waveCount: st.waveCount,
+        bossTimes: st.bossTimes,
+        bossKinds: st.bossPlan.map((p) => p.kind),
+        pool: st.pool.map(([t, w]) => [t, Math.round(w * 100) / 100]),
+        maxEnemies: st.maxEnemies,
+        batch: st.batch,
+        hpMul: st.hpMul,
+        goldMul: st.goldMul,
+      };
+    },
+    /** Measure the floor tile's wrap edges against an interior baseline. */
+    seamStats: () => {
+      if (!arena) return null;
+      const mat = arena.terrain.floor.material;
+      const map = mat.map;
+      const img = map.image;
+      const w = img.width;
+      const h = img.height;
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      const cx = cv.getContext('2d');
+      cx.drawImage(img, 0, 0);
+      const px = cx.getImageData(0, 0, w, h).data;
+      const colDiff = (x1, x2) => {
+        let sum = 0;
+        for (let y = 0; y < h; y++) {
+          const a = (y * w + x1) * 4;
+          const b = (y * w + x2) * 4;
+          sum += Math.abs(px[a] - px[b]) + Math.abs(px[a + 1] - px[b + 1]) + Math.abs(px[a + 2] - px[b + 2]);
+        }
+        return sum / (h * 3);
+      };
+      const nrm = mat.normalMap;
+      let normalEdge = null;
+      if (nrm && nrm.image && nrm.image.data) {
+        const nw = nrm.image.width;
+        const nd = nrm.image.data;
+        const nDiff = (x1, x2) => {
+          let sum = 0;
+          for (let y = 0; y < nw; y++) {
+            const a = (y * nw + x1) * 4;
+            const b = (y * nw + x2) * 4;
+            sum += Math.abs(nd[a] - nd[b]) + Math.abs(nd[a + 1] - nd[b + 1]);
+          }
+          return sum / (nw * 2);
+        };
+        normalEdge = { edge: nDiff(0, nw - 1), inner: nDiff(nw >> 1, (nw >> 1) + 1) };
+      }
+      return {
+        width: w,
+        edge: colDiff(0, w - 1),
+        inner: colDiff(w >> 1, (w >> 1) + 1),
+        rowEdge: (() => {
+          let sum = 0;
+          for (let x = 0; x < w; x++) {
+            const a = x * 4;
+            const b = ((h - 1) * w + x) * 4;
+            sum += Math.abs(px[a] - px[b]) + Math.abs(px[a + 1] - px[b + 1]) + Math.abs(px[a + 2] - px[b + 2]);
+          }
+          return sum / (w * 3);
+        })(),
+        normal: normalEdge,
+      };
     },
     damageHero: (n) => {
       if (arena) arena.damageHero(n);
@@ -1240,8 +1447,10 @@ window.__dragonSurvivor = {
     grantXp: (n) => {
       if (arena) arena.addXp(n);
     },
-    killBoss: () => {
-      if (arena && arena.boss) arena.hitEnemy(arena.boss, 1e9, {});
+    killBoss: (kind) => {
+      if (!arena) return false;
+      const list = kind ? arena.bosses.filter((b) => b.kind === kind) : [...arena.bosses];
+      for (const b of list) arena.hitEnemy(b, 1e12, {});
       return true;
     },
     finish: (win) => {

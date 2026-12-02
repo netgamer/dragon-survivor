@@ -66,9 +66,18 @@
             <span>총 처치 <b id="bestKills">0</b></span>
           </div>
 
+          <div class="panel stage-panel">
+            <div class="panel-head">
+              <h3>🗺 스테이지</h3>
+              <span class="panel-tag" id="stageTag">0 / 30</span>
+            </div>
+            <div class="stage-strip" id="stageStrip" role="listbox" aria-label="도전할 스테이지 선택"></div>
+            <p class="stage-desc" id="stageDesc"></p>
+          </div>
+
           <button class="cta" id="battleBtn" type="button">
             <span class="cta-main">출격하기</span>
-            <span class="cta-sub" id="ctaSub">3분을 버텨라 · 웨이브 보스 3</span>
+            <span class="cta-sub" id="ctaSub">스테이지 1 · 보스 1 · 60초</span>
           </button>
         </section>
 
@@ -179,10 +188,7 @@
         <button class="hud-btn" id="pauseBtn" type="button" aria-label="일시정지">❚❚</button>
       </div>
 
-      <div class="bossbar" id="bossBar" hidden>
-        <span id="bossName">보스</span>
-        <div class="bossbar-track"><i id="bossFill"></i></div>
-      </div>
+      <div class="bossgroup" id="bossGroup" hidden></div>
 
       <div class="joy-hint" id="joyHint">화면을 드래그해 이동</div>
     </div>

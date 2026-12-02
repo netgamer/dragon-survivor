@@ -314,7 +314,7 @@ await phase('모바일 — 패배/승리 보상이 메타로 지급', MOBILE, as
     eyebrow: document.querySelector('#resEyebrow').textContent,
     title: document.querySelector('#resTitle').textContent,
   }));
-  ok(win.eyebrow === 'VICTORY', `승리 결과 화면 (${win.eyebrow})`);
+  ok(/^STAGE \d+ CLEAR$/.test(win.eyebrow), `승리 결과 화면 (${win.eyebrow})`);
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
 });
 
@@ -487,8 +487,8 @@ await phase('모바일 — 탑다운 시점 · 소형 유닛 · 화면 밖 적 �
     const onScreen = Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1;
     const out = { onScreen, radius: b.radius, scale: b.group.scale.x, ndc: [+p.x.toFixed(2), +p.y.toFixed(2)] };
     b.alive = false;
-    a.scene.remove(b.group);
-    a.boss = null;
+    a.removeBossBody(b);
+    a.bosses = [];
     return out;
   });
   ok(!boss.onScreen, `보스도 화면 밖에서 등장 (ndc ${boss.ndc.join(', ')})`);
@@ -682,6 +682,394 @@ await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · �
   ok(settled.gold > pendingGold, `부활을 건사뛰고 홈으로 가도 보상은 지급 (${pendingGold} → ${settled.gold})`);
   ok(settled.battleOpen === false && settled.tab === 'home', '홈 복귀');
 
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ------------------------------------------- 11. 30-stage ladder & scaling -- */
+await phase('모바일 — 30 스테이지 사다리 · 해금 · 난이도 스케일', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  await page.waitForTimeout(600);
+  const cards = await page.$$eval('#stageStrip .stage', (els) => els.length);
+  const locked = await page.$$eval('#stageStrip .stage.is-locked', (els) => els.length);
+  ok(cards === 30, `스테이지 카드 30개 (${cards})`);
+  ok(locked === 29, `처음에는 29개 잠김 (${locked})`);
+  const first = await page.evaluate(() => ({
+    stage: window.__dragonSurvivor.state().stage,
+    text: document.querySelector('#stageStrip .stage.is-on .stage-no')?.textContent,
+    cta: document.querySelector('#battleBtn .cta-main')?.textContent,
+  }));
+  ok(first.stage === 1 && first.text === '1', `스테이지 1 기본 선택 (${first.text})`);
+  ok(/스테이지 1 출격/.test(first.cta), `출격 버튼이 선택 스테이지를 표시 (${first.cta})`);
+  const lockedTry = await page.evaluate(() => window.__dragonSurvivor.dev.selectStage(5));
+  ok(lockedTry === false, '잠긴 스테이지는 선택되지 않음');
+
+  const s1 = await page.evaluate(() => window.__dragonSurvivor.dev.stageInfo(1));
+  const s30 = await page.evaluate(() => window.__dragonSurvivor.dev.stageInfo(30));
+  ok(s30.duration > s1.duration, `후반 스테이지가 더 길다 (${s1.duration}s → ${s30.duration}s)`);
+  ok(s30.maxEnemies > s1.maxEnemies + 100, `동시 적 상한 급증 (${s1.maxEnemies} → ${s30.maxEnemies})`);
+  ok(s30.batch > s1.batch, `웨이브 규모 증가 (${s1.batch} → ${s30.batch}기)`);
+  ok(s30.bossKinds.length >= 3, `최종 스테이지 보스 편성 ${s30.bossKinds.length}명 (${s30.bossKinds.join(', ')})`);
+  const t1 = s1.pool.map((p) => p[0]);
+  const t30 = s30.pool.map((p) => p[0]);
+  ok(t1.length <= 4 && t30.length >= 8, `몹 종류 확장 (S1 ${t1.length}종 → S30 ${t30.length}종)`);
+  ok(
+    ['imp', 'orc', 'wisp', 'gargoyle', 'knight'].every((t) => t30.includes(t)),
+    '신규 몹 5종이 후반 풀에 포함'
+  );
+  ok(s30.hpMul > s1.hpMul * 4, `적 체력 스케일 (×${s1.hpMul.toFixed(2)} → ×${s30.hpMul.toFixed(2)})`);
+
+  const unlocked = await page.evaluate(() => window.__dragonSurvivor.dev.clearStage(1));
+  ok(unlocked === 2, `S1 클리어 → S2 해금 (${unlocked})`);
+  const after = await page.evaluate(() => window.__dragonSurvivor.state());
+  ok(after.progress.cleared === 1 && after.stage === 2, `진행 저장 (cleared=${after.progress.cleared}, selected=${after.stage})`);
+  const openNow = await page.$$eval('#stageStrip .stage.is-locked', (els) => els.length);
+  ok(openNow === 28, `해금 후 잠김 28개 (${openNow})`);
+
+  // the selected stage reaches the arena, theme included
+  await page.evaluate(() => window.__dragonSurvivor.startBattle());
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.stage === 2, null, { timeout: 25000 });
+  const run2 = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    return { stage: a.stage.n, duration: a.stage.duration, name: a.stage.name, theme: a.theme.id };
+  });
+  ok(run2.stage === 2 && run2.duration === 62, `선택한 S2로 출격 (${run2.name}, ${run2.duration}s)`);
+
+  const theme = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    A.dev.clearStage(15);
+    const okSelect = A.dev.selectStage(16);
+    A.startBattle();
+    return { okSelect };
+  });
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.stage === 16, null, { timeout: 25000 });
+  const themed = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    return { stage: a.stage.n, theme: a.theme.id, bg: a.scene.background.getHex(), sky: a.theme.sky };
+  });
+  ok(theme.okSelect && themed.stage === 16 && themed.theme === 'storm', `S16 테마 적용 (${themed.theme})`);
+  ok(themed.bg === themed.sky, '스테이지 테마가 배경색에 반영');
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* --------------------------------- 12. several bosses alive at the same time -- */
+await phase('모바일 — 다중 보스: 이전 보스가 얼어붙지 않는다', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  await startBattle(page);
+  await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.timeScale = 2;
+    a.hp = a.maxHp = 100000;
+    a.enemies.forEach((e) => (e.active = false));
+  });
+  const spawned = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.spawnBoss('bone-knight', { x: a.hero.x + 3.2, z: a.hero.z - 3.2 });
+    a.spawnBoss('magma-golem', { x: a.hero.x - 3.2, z: a.hero.z - 3.2 });
+    return a.bosses.map((b) => ({ kind: b.kind, x: b.x, z: b.z }));
+  });
+  ok(spawned.length === 2, `보스 2마리 동시 등장 (${spawned.length})`);
+
+  await page.waitForTimeout(700);
+  const moved = await page.evaluate(() =>
+    window.__dragonSurvivor.arena.bosses.map((b) => ({ kind: b.kind, x: b.x, z: b.z, state: b.state }))
+  );
+  const movedCount = moved.filter((m, i) => Math.hypot(m.x - spawned[i].x, m.z - spawned[i].z) > 0.1).length;
+  ok(movedCount === 2, `이전·신규 보스 모두 이동 (${movedCount}/2)`);
+
+  const bars = await page.$$eval('#bossGroup .bossbar', (els) => els.map((e) => e.textContent.trim()));
+  ok(bars.length === 2, `보스 체력바 2개 (${bars.join(' | ')})`);
+  const multi = await page.$eval('#bossGroup', (e) => e.classList.contains('multi'));
+  ok(multi, '다중 보스용 컴팩트 체력바 배치');
+
+  const dmg = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    const before = a.bosses.map((b) => b.hp);
+    a.bosses.forEach((b) => a.hitEnemy(b, 200, {}));
+    return { before, after: a.bosses.map((b) => b.hp) };
+  });
+  ok(
+    dmg.after.every((h, i) => h < dmg.before[i]),
+    `두 보스 모두 피격 (${Math.round(dmg.before[0] - dmg.after[0])}, ${Math.round(dmg.before[1] - dmg.after[1])})`
+  );
+
+  const killed = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.hitEnemy(a.bosses[0], 1e12, {});
+    return {
+      count: a.bosses.length,
+      kinds: a.bosses.map((b) => b.kind),
+      ended: a.ended,
+      pos: [a.bosses[0].x, a.bosses[0].z],
+    };
+  });
+  ok(killed.count === 1 && killed.kinds[0] === 'magma-golem', `한 마리 처치 후 남은 보스 유지 (${killed.kinds.join(',')})`);
+  ok(killed.ended === false, '계획된 보스가 남아 있으면 스테이지는 끝나지 않음');
+
+  await page.waitForTimeout(700);
+  const still = await page.evaluate(() => {
+    const b = window.__dragonSurvivor.arena.bosses[0];
+    return { x: b.x, z: b.z, state: b.state, hp: b.hp, pose: b.pose };
+  });
+  ok(
+    Math.hypot(still.x - killed.pos[0], still.z - killed.pos[1]) > 0.08 || still.state !== 'walk',
+    `남은 보스도 계속 움직이거나 공격 (${still.state})`
+  );
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ------------------------------- 13. boss attack motion & ground telegraph -- */
+await phase('모바일 — 보스 공격 모션 · 바닥 예고 · 피해', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  await startBattle(page);
+  await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.timeScale = 1.6;
+    a.hp = a.maxHp = 99999;
+  });
+  const kinds = ['goblin-king', 'bone-knight', 'magma-golem', 'storm-wyvern', 'frost-lich'];
+  for (const kind of kinds) {
+    const res = await page.evaluate(async (k) => {
+      const A = window.__dragonSurvivor;
+      const a = A.arena;
+      for (const b of [...a.bosses]) {
+        a.removeBossBody(b);
+        a.bosses.splice(a.bosses.indexOf(b), 1);
+      }
+      a.strikes = [];
+      a.telegraph.clear();
+      a.enemies.forEach((e) => (e.active = false));
+      a.bullets = [];
+      const b = a.spawnBoss(k, { x: a.hero.x + 1.6, z: a.hero.z - 1.9 });
+      b.speed = 0;
+      b.atkCd = 999;
+      b.cds = {};
+      a.hero.invuln = 0;
+      const hp0 = a.hp;
+      a.startBossMove(b, 1);
+      const move = b.move ? b.move.id : null;
+      const tele = !!(b.telegraph && b.telegraph.root.visible);
+      const shape = b.telegraph ? b.telegraph.mode : null;
+      const telePos = b.telegraph ? [Math.round(b.telegraph.root.position.x * 10) / 10, Math.round(b.telegraph.root.position.z * 10) / 10] : null;
+      await new Promise((r) => setTimeout(r, 260));
+      const poseWindup = b.pose;
+      const lift = b.parts && (b.parts.clubArm || b.parts.swordArm || b.parts.armL || b.parts.wingL || b.parts.staffArm);
+      const partRot = lift ? Math.round((lift.rotation ? lift.rotation.x : 0) * 100) / 100 : null;
+      b.t = 0.02;
+      await new Promise((r) => setTimeout(r, 320));
+      return {
+        kind: k,
+        move,
+        tele,
+        shape,
+        telePos,
+        poseWindup,
+        partRot,
+        state: b.state,
+        pose: b.pose,
+        hp0,
+        hp: a.hp,
+      };
+    }, kind);
+    ok(res.tele && ['circle', 'cone', 'line'].includes(res.shape), `${kind}: 바닥 예고 (${res.shape}, ${res.move})`);
+    ok(res.poseWindup < -0.1, `${kind}: 예고 중 무기/몸을 들어올림 (pose ${res.poseWindup.toFixed(2)})`);
+    ok(res.state === 'strike' || res.state === 'recover', `${kind}: 예고 뒤 공격 모션 (${res.state})`);
+    ok(res.pose > 0.5, `${kind}: 내려치는 자세 (pose ${res.pose.toFixed(2)})`);
+    ok(res.hp < res.hp0, `${kind}: 공격이 영웅에게 피해 (${Math.round(res.hp0 - res.hp)})`);
+  }
+
+  // pattern primitives: summon adds minions, volley and spiral add bullets
+  const patterns = await page.evaluate(async () => {
+    const A = window.__dragonSurvivor;
+    const a = A.arena;
+    for (const b of [...a.bosses]) {
+      a.removeBossBody(b);
+      a.bosses.splice(a.bosses.indexOf(b), 1);
+    }
+    a.enemies.forEach((e) => (e.active = false));
+    a.bullets = [];
+    const king = a.spawnBoss('goblin-king', { x: a.hero.x + 2.4, z: a.hero.z - 2.4 });
+    king.speed = 0;
+    king.cds = {};
+    const minions0 = a.enemies.filter((e) => e.active).length;
+    a.startBossMove(king, 1, 'summon');
+    king.t = 0.01;
+    await new Promise((r) => setTimeout(r, 260));
+    const minions1 = a.enemies.filter((e) => e.active).length;
+
+    const knight = a.spawnBoss('bone-knight', { x: a.hero.x - 2.4, z: a.hero.z - 2.4 });
+    knight.speed = 0;
+    knight.cds = {};
+    a.bullets = [];
+    a.startBossMove(knight, 1, 'wave');
+    knight.t = 0.01;
+    await new Promise((r) => setTimeout(r, 120));
+    const volley = a.bullets.length;
+
+    const golem = a.spawnBoss('magma-golem', { x: a.hero.x, z: a.hero.z - 3.4 });
+    golem.speed = 0;
+    golem.cds = {};
+    a.bullets = [];
+    a.startBossMove(golem, 1, 'spin');
+    golem.t = 0.01;
+    await new Promise((r) => setTimeout(r, 900));
+    const spiral = a.bullets.length;
+    return { minions0, minions1, volley, spiral };
+  });
+  ok(patterns.minions1 > patterns.minions0, `부하 소환 (${patterns.minions0} → ${patterns.minions1})`);
+
+  // a leaping boss lands beside the dragon, never on the same tile
+  const leap = await page.evaluate(async () => {
+    const A = window.__dragonSurvivor;
+    const a = A.arena;
+    for (const b of [...a.bosses]) {
+      a.removeBossBody(b);
+      a.bosses.splice(a.bosses.indexOf(b), 1);
+    }
+    a.enemies.forEach((e) => (e.active = false));
+    const b = a.spawnBoss('goblin-king', { x: a.hero.x + 3, z: a.hero.z - 1 });
+    b.cds = {};
+    a.startBossMove(b, 1, 'leap');
+    b.t = 0.01;
+    await new Promise((r) => setTimeout(r, 1100));
+    return { dist: Math.hypot(b.x - a.hero.x, b.z - a.hero.z), radius: b.radius, state: b.state };
+  });
+  ok(leap.dist > leap.radius + 0.3, `도약 착지가 영웅과 겹치지 않음 (${leap.dist.toFixed(2)} > ${leap.radius.toFixed(2)})`);
+  ok(patterns.volley >= 4, `검기 탄막 (${patterns.volley}발)`);
+  ok(patterns.spiral >= 4, `회전 화염탄 (${patterns.spiral}발)`);
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ---------------------------------- 14. new monster families & behaviours -- */
+await phase('모바일 — 신규 몹 5종 · 원거리 공격 · 방어력', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  await startBattle(page);
+  const res = await page.evaluate(async () => {
+    const a = window.__dragonSurvivor.arena;
+    a.timeScale = 1;
+    a.hp = a.maxHp = 5000;
+    a.enemies.forEach((e) => (e.active = false));
+    a.bullets = [];
+    const out = {};
+    for (const t of ['imp', 'orc', 'wisp', 'gargoyle', 'knight']) {
+      const e = a.spawnEnemy(t, { x: a.hero.x + 3.4, z: a.hero.z - 1.4 });
+      if (!e) {
+        out[t] = null;
+        continue;
+      }
+      e.fireCd = 0;
+      e.speed = 0;
+      const mesh = a.enemyMeshes[t];
+      out[t] = { hp: Math.round(e.hp), cap: mesh ? mesh.instanceMatrix.count : 0, ranged: !!e.ranged };
+    }
+    // one frame of horde drawing plus the first ranged volley in flight
+    await new Promise((r) => setTimeout(r, 320));
+    for (const t of Object.keys(out)) {
+      const mesh = a.enemyMeshes[t];
+      out[t].drawable = !!(mesh && mesh.count > 0);
+      out[t].count = mesh ? mesh.count : 0;
+    }
+    const bullets = a.bullets.length;
+    const colors = [...new Set(a.bullets.map((b) => b.color))];
+    const k = a.enemies.find((e) => e.type === 'knight');
+    const o = a.enemies.find((e) => e.type === 'orc');
+    const kh = k.hp;
+    const oh = o.hp;
+    a.hitEnemy(k, 100, {});
+    a.hitEnemy(o, 100, {});
+    return { out, bullets, colors, knightLoss: Math.round(kh - k.hp), orcLoss: Math.round(oh - o.hp) };
+  });
+  const names = Object.keys(res.out);
+  ok(
+    names.length === 5 && names.every((n) => res.out[n] && res.out[n].drawable && res.out[n].cap > 0),
+    `신규 몹 5종이 인스턴스 메시로 그려짐 (${names.join(', ')})`
+  );
+  ok(res.out.imp.ranged && res.out.wisp.ranged && !res.out.orc.ranged, '임프·서리 정령은 원거리, 오크는 근접');
+  ok(res.bullets > 0, `원거리 몹 탄 발사 (${res.bullets}발, 색 ${res.colors.join('/')})`);
+  ok(res.knightLoss < res.orcLoss, `갑옷 기사 피해 감소 (${res.knightLoss} < ${res.orcLoss})`);
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ------------------------------------------ 15. seamless floor tile edges -- */
+await phase('모바일 — 바닥 타일 이음새(seamless) 검사', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  await startBattle(page);
+  const seam = await page.evaluate(() => window.__dragonSurvivor.dev.seamStats());
+  ok(!!seam && seam.width >= 512, `바닥 텍스처 로드 (${seam && seam.width}px)`);
+  ok(seam.edge <= seam.inner * 3 + 6, `좌우 타일 경계 연속 (경계 ${seam.edge.toFixed(1)} / 내부 ${seam.inner.toFixed(1)})`);
+  ok(seam.rowEdge <= seam.inner * 3 + 6, `상하 타일 경계 연속 (${seam.rowEdge.toFixed(1)})`);
+  ok(
+    seam.normal && seam.normal.edge <= seam.normal.inner * 3 + 8,
+    `노멀맵 경계 연속 (${seam.normal && seam.normal.edge.toFixed(1)} / ${seam.normal && seam.normal.inner.toFixed(1)})`
+  );
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ------------------------------- 16. scheduled bosses -> real stage clear -- */
+await phase('모바일 — 예정된 보스 2마리 → 실제 클리어·해금', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    A.dev.clearStage(3);
+    A.dev.selectStage(4);
+    A.startBattle();
+  });
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.4, null, { timeout: 25000 });
+  const times = await page.evaluate(() => window.__dragonSurvivor.dev.stageInfo(4).bossTimes);
+  await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.hp = a.maxHp = 100000;
+    a.hero.invuln = 99999;
+    a.enemies.forEach((e) => (e.active = false));
+    a.timeScale = 1;
+  });
+  // first scheduled boss
+  await page.evaluate((t) => {
+    window.__dragonSurvivor.arena.time = t + 0.05;
+  }, times[0]);
+  await page.waitForFunction(() => window.__dragonSurvivor.arena.bosses.length === 1, null, { timeout: 15000 });
+  // second boss arrives while the first is still alive — the reported freeze
+  await page.evaluate((t) => {
+    window.__dragonSurvivor.arena.time = t + 0.05;
+  }, times[1]);
+  await page.waitForFunction(() => window.__dragonSurvivor.arena.bosses.length === 2, null, { timeout: 15000 });
+  const before = await page.evaluate(() =>
+    window.__dragonSurvivor.arena.bosses.map((b) => ({ kind: b.kind, x: b.x, z: b.z }))
+  );
+  ok(before.length === 2, `예정 보스 2마리가 동시에 존재 (${before.map((b) => b.kind).join(', ')})`);
+  await page.waitForTimeout(700);
+  const moved = await page.evaluate(() =>
+    window.__dragonSurvivor.arena.bosses.map((b) => ({ kind: b.kind, x: b.x, z: b.z, state: b.state }))
+  );
+  const bothMove = moved.every((m, i) => Math.hypot(m.x - before[i].x, m.z - before[i].z) > 0.05 || m.state !== 'walk');
+  ok(bothMove, `두 보스 모두 살아 움직임 (${moved.map((m) => m.state).join(', ')})`);
+
+  const firstKill = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.hitEnemy(a.bosses[0], 1e12, {});
+    return { left: a.bosses.length, ended: a.ended };
+  });
+  ok(firstKill.left === 1 && firstKill.ended === false, `첫 보스 처치 후에도 전장 유지 (남은 ${firstKill.left})`);
+
+  await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.hitEnemy(a.bosses[0], 1e12, {});
+  });
+  await page.waitForFunction(() => document.querySelector('#result').classList.contains('open'), null, { timeout: 15000 });
+  const res = await page.evaluate(() => ({
+    ended: window.__dragonSurvivor.arena.ended,
+    eyebrow: document.querySelector('#resEyebrow').textContent,
+    title: document.querySelector('#resTitle').textContent,
+    wave: document.querySelector('#resWave').textContent,
+    state: window.__dragonSurvivor.state(),
+  }));
+  ok(res.ended === true, '마지막 보스 처치 시 전투 종료');
+  ok(/^STAGE 4 CLEAR$/.test(res.eyebrow), `클리어 결과 화면 (${res.eyebrow} / ${res.title})`);
+  ok(res.state.progress.cleared === 4 && res.state.stage === 5, `S5 해금·선택 (cleared=${res.state.progress.cleared}, selected=${res.state.stage})`);
+  const unlockedCard = await page.evaluate(() => {
+    const el = document.querySelector('#stageStrip .stage[data-stage="5"]');
+    return el ? el.disabled === false : null;
+  });
+  ok(unlockedCard === true, '홈 사다리에서 S5가 열림');
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
 });
 

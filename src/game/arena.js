@@ -18,7 +18,9 @@ import {
   disposeEnemyAssets,
 } from './enemies3d.js';
 import { buildTerrain } from './terrain.js';
-import { SpriteField, RingField } from './vfx.js';
+import { SpriteField, RingField, TelegraphField } from './vfx.js';
+import { stageDef } from './stages.js';
+import { movesFor } from './bossMoves.js';
 import { flareTexture, softDotTexture } from './textures.js';
 import { computeStats, ELEMENTS } from './stats.js';
 import { rollCards, xpForLevel, UPGRADE_BY_ID } from './upgrades.js';
@@ -44,10 +46,7 @@ const dist2 = (ax, az, bx, bz) => {
   return dx * dx + dz * dz;
 };
 
-const RUN_TIME = 165; // final boss spawns here; killing it wins
-const BOSS_TIMES = [55, 110, 165];
-const BOSS_KINDS = ['goblin-king', 'bone-knight', 'magma-golem'];
-const MAX_ENEMIES = 190;
+const MAX_ENEMIES = 340;
 
 /** Basic attack behaviour per element. */
 const BASIC = {
@@ -115,18 +114,24 @@ export class Arena {
 
     const hemi = new THREE.HemisphereLight(0xbfb0ff, 0x1a1530, 1.45);
     this.scene.add(hemi);
+    this.hemi = hemi;
     const key = new THREE.DirectionalLight(0xfff0e0, 1.85);
     key.position.set(9, 18, 7);
     this.scene.add(key);
+    this.keyLight = key;
     const rim = new THREE.DirectionalLight(0x7a5cff, 0.9);
     rim.position.set(-8, 10, -10);
     this.scene.add(rim);
+    this.rimLight = rim;
+
+    this.stage = opts.stage || stageDef(1);
 
     // Procedural battlefield: flagstone floor + engraved sigils + ruins +
     // ground mist. All decoration sits on the floor plane, never blocking the
     // view of the horde.
     this.terrain = buildTerrain({ renderer: this.renderer, scene: this.scene, rng: this.rng });
     this.ground = this.terrain.floor;
+    this.applyTheme(this.stage.theme);
 
     this.buildHero();
     this.buildPools();
@@ -139,6 +144,34 @@ export class Arena {
   }
 
   /* -------------------------------------------------------------- build -- */
+
+  /** Paint sky, fog, lights and floor with a stage region's palette. */
+  applyTheme(theme) {
+    if (!theme) return;
+    this.theme = theme;
+    if (this.scene.background) this.scene.background.setHex(theme.sky);
+    if (this.scene.fog) this.scene.fog.color.setHex(theme.fog);
+    if (this.hemi) {
+      this.hemi.color.setHex(theme.hemiSky);
+      this.hemi.groundColor.setHex(theme.hemiGround);
+    }
+    if (this.keyLight) this.keyLight.color.setHex(theme.key);
+    if (this.rimLight) this.rimLight.color.setHex(theme.rim);
+    this.renderer?.setClearColor(theme.sky, 1);
+    this.terrain?.tint?.(theme);
+  }
+
+  /** Switch to another stage (used from the home screen before a run). */
+  setStage(stage) {
+    this.stage = stage || this.stage || stageDef(1);
+    this.applyTheme(this.stage.theme);
+    return this.stage;
+  }
+
+  /** First living boss — read-only convenience for older dev scripts. */
+  get boss() {
+    return this.bosses.find((b) => b.alive) || this.bosses[0] || null;
+  }
 
   buildHero() {
     this.hero3d = buildDragon3D(this.dragon, { scale: 1.12 * PLAYER_SCALE });
@@ -259,7 +292,7 @@ export class Arena {
       opacity: 0.24,
       depthWrite: false,
     });
-    this.shadowMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 12), shadowMat, MAX_ENEMIES + 2);
+    this.shadowMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 12), shadowMat, MAX_ENEMIES + 8);
     this.shadowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.shadowMesh.frustumCulled = false;
     this.shadowMesh.count = 0;
@@ -306,18 +339,19 @@ export class Arena {
     this.bulletMesh = new THREE.InstancedMesh(
       new THREE.IcosahedronGeometry(1, 0),
       new THREE.MeshBasicMaterial({
-        color: 0xff4d6d,
+        color: 0xffffff,
         transparent: true,
         opacity: 0.95,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         toneMapped: false,
       }),
-      80
+      180
     );
     this.bulletMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.bulletMesh.frustumCulled = false;
     this.bulletMesh.count = 0;
+    this.bulletMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(180 * 3).fill(1), 3);
     this.scene.add(this.bulletMesh);
 
     // xp gems
@@ -448,11 +482,15 @@ export class Arena {
       this.beams.add(beam);
     }
 
-    // boss
-    this.boss = null;
+    // ground warning shapes for boss skills
+    this.telegraph = new TelegraphField(this.scene, { slots: 10 });
+
+    // bosses — more than one can be alive when a later one arrives
+    this.bosses = [];
   }
 
   resetState() {
+    this.stage = this.stage || stageDef(1);
     this.stats = computeStats(this.dragon, { perms: this.perms, run: { levels: {} } });
     this.levels = {};
     this.time = 0;
@@ -474,7 +512,13 @@ export class Arena {
     this.spawnCd = 0.4;
     this.bossIndex = 0;
     this.bossSpawned = 0;
+    this.bossesSpawned = 0;
     this.dmgDone = 0;
+    // drop every boss from the previous run (a restart reuses this arena)
+    for (const b of this.bosses || []) this.removeBossBody(b);
+    this.bosses = [];
+    this.strikes = [];
+    this.telegraph?.clear();
     this.enemies = [];
     this.projectiles = [];
     this.bullets = [];
@@ -733,6 +777,9 @@ export class Arena {
   dispose() {
     this.stop();
     window.removeEventListener('resize', this._boundResize);
+    for (const b of this.bosses || []) this.removeBossBody(b);
+    this.bosses = [];
+    this.telegraph?.dispose?.();
     if (this.hero3d) this.hero3d.dispose();
     this.terrain?.dispose();
     this.rings?.dispose?.();
@@ -753,7 +800,9 @@ export class Arena {
 
   update(dt) {
     this.time += dt;
-    this.wave = Math.min(9, Math.floor(this.time / 20) + 1);
+    const st = this.stage || (this.stage = stageDef(1));
+    const waveLen = st.duration / Math.max(1, st.waveCount);
+    this.wave = Math.min(st.waveCount, Math.floor(this.time / waveLen) + 1);
 
     // ---- player movement
     const speed = this.stats.speed * (this.hasteT > 0 ? 1.55 : 1);
@@ -797,16 +846,21 @@ export class Arena {
     }
 
     // ---- spawns
-    if (this.time < RUN_TIME) {
+    // Waves stop at the stage clock, but a boss fight keeps the arena alive:
+    // the horde keeps trickling in (slower) until the last boss falls.
+    const bossFight = this.bosses.some((b) => b.alive);
+    if (this.time < st.duration || bossFight) {
       this.spawnCd -= dt;
-      const interval = clamp(0.6 - this.time * 0.004, 0.13, 0.6);
+      const progress = Math.min(1, this.time / st.duration);
+      let interval = clamp(st.spawnInterval * (1 - progress * 0.4), 0.12, 0.7);
+      if (this.time > st.duration) interval *= 2.2;
       if (this.spawnCd <= 0) {
         this.spawnWave();
         this.spawnCd = interval;
       }
     }
-    if (this.bossIndex < BOSS_TIMES.length && this.time >= BOSS_TIMES[this.bossIndex]) {
-      this.spawnBoss(BOSS_KINDS[this.bossIndex]);
+    while (this.bossIndex < st.bossTimes.length && this.time >= st.bossTimes[this.bossIndex]) {
+      this.spawnBoss(st.bossPlan[this.bossIndex].kind);
       this.bossIndex++;
     }
 
@@ -817,7 +871,9 @@ export class Arena {
     this.updateGems(dt);
     this.updateParticles(dt);
     this.updateRings(dt);
-    this.updateBoss(dt);
+    this.updateBosses(dt);
+    this.updateStrikes(dt);
+    this.telegraph.update(dt);
 
     // ---- hero visual
     this.hero3d.group.position.set(this.hero.x, 0, this.hero.z);
@@ -854,7 +910,7 @@ export class Arena {
     if (this.hudT > 0.08) {
       this.hudT = 0;
       const snap = this.hudState();
-      const key = `${Math.round(snap.hp)}|${snap.level}|${snap.kills}|${snap.gold}|${snap.gems}|${snap.wave}|${Math.floor(snap.time)}|${snap.bossHpPct.toFixed(2)}`;
+      const key = `${Math.round(snap.hp)}|${snap.level}|${snap.kills}|${snap.gold}|${snap.gems}|${snap.wave}|${Math.floor(snap.time)}|${snap.bosses.map((b) => `${b.kind}:${b.hpPct.toFixed(2)}`).join(',')}`;
       if (key !== this.lastHud) {
         this.lastHud = key;
         this.onHud(snap);
@@ -862,6 +918,7 @@ export class Arena {
     }
 
     if (this.hp <= 0 && !this.ended) this.finish(false, 'hp');
+    this.checkStageClear();
   }
 
   nearestEnemy(x, z, maxDist = 999) {
@@ -875,9 +932,16 @@ export class Arena {
         best = e;
       }
     }
-    if (this.boss && this.boss.alive) {
-      const d = dist2(x, z, this.boss.x, this.boss.z);
-      if (d < bd) best = this.boss;
+    for (const b of this.bosses) {
+      if (!b.alive) continue;
+      const dd = dist2(x, z, b.x, b.z);
+      if (dd > maxDist * maxDist) continue;
+      // a boss that has closed in becomes the focus: it must not be shielded
+      // by the trash around the dragon (2.5× the nearest mob, or within 3.5m)
+      if (dd < bd * 6.25 || dd < 12.25) {
+        bd = dd;
+        best = b;
+      }
     }
     return best;
   }
@@ -1024,8 +1088,14 @@ export class Arena {
         if (opts.push) this.pushEnemy(e, x, z, opts.push);
       }
     }
-    if (this.boss && this.boss.alive && dist2(x, z, this.boss.x, this.boss.z) <= (radius + this.boss.radius) ** 2) {
-      this.hitEnemy(this.boss, dmg, { element: this.stats.element });
+    for (const boss of this.bosses) {
+      if (!boss.alive) continue;
+      if (dist2(x, z, boss.x, boss.z) <= (radius + boss.radius) ** 2) {
+        this.hitEnemy(boss, dmg, { element: this.stats.element });
+        if (opts.slow) boss.slowT = Math.max(boss.slowT, 1.6);
+        if (opts.burn) boss.burnT = Math.max(boss.burnT, opts.burn);
+        if (opts.poison) boss.poisonT = Math.max(boss.poisonT, opts.poison);
+      }
     }
   }
 
@@ -1041,12 +1111,13 @@ export class Arena {
       const perp = Math.abs(px * dz - pz * dx);
       if (perp < width + e.radius) this.hitEnemy(e, dmg, { element: this.stats.element });
     }
-    if (this.boss && this.boss.alive) {
-      const px = this.boss.x - x;
-      const pz = this.boss.z - z;
+    for (const boss of this.bosses) {
+      if (!boss.alive) continue;
+      const px = boss.x - x;
+      const pz = boss.z - z;
       const t = px * dx + pz * dz;
-      if (t > 0 && t < len && Math.abs(px * dz - pz * dx) < width + this.boss.radius) {
-        this.hitEnemy(this.boss, dmg, { element: this.stats.element });
+      if (t > 0 && t < len && Math.abs(px * dz - pz * dx) < width + boss.radius) {
+        this.hitEnemy(boss, dmg, { element: this.stats.element });
       }
     }
   }
@@ -1061,6 +1132,8 @@ export class Arena {
 
   hitEnemy(e, dmg, opts = {}) {
     if (!e || e.dead) return;
+    const armor = e.armor || 0;
+    if (armor > 0) dmg *= 1 - armor;
     e.hp -= dmg;
     e.flash = 0.12;
     e.flashEl = opts.element || this.stats.element;
@@ -1117,37 +1190,52 @@ export class Arena {
     else if (this.rng() < 0.03) this.gemsEarned += 1;
 
     if (e.boss) {
-      this.onEvent('bossKilled');
-      if (e.group) {
-        this.scene.remove(e.group);
-        e.group.traverse((o) => {
-          if (o.geometry) o.geometry.dispose();
-          if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
-        });
-      }
-      if (this.boss === e) this.boss = null;
-      if (this.bossIndex >= BOSS_TIMES.length) {
-        this.finish(true, 'victory');
-      }
+      this.onEvent('bossKilled', { name: e.name, kind: e.kind });
+      this.removeBossBody(e);
+      const at = this.bosses.indexOf(e);
+      if (at >= 0) this.bosses.splice(at, 1);
+      this.checkStageClear();
     }
     this.sfx?.kill?.();
+  }
+
+  /** Take a boss's group out of the scene and free its GPU resources. */
+  removeBossBody(b) {
+    if (!b || !b.group) return;
+    this.scene.remove(b.group);
+    b.group.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
+    });
+    b.group = null;
+  }
+
+  /**
+   * A stage is cleared once every scheduled boss has arrived and been killed.
+   * Killing the last one while earlier ones still stand no longer ends the run
+   * early — the leftover boss has to be finished too.
+   */
+  checkStageClear() {
+    if (this.ended) return false;
+    const st = this.stage;
+    if (!st) return false;
+    if (this.bossIndex < st.bossTimes.length) return false;
+    if (this.bosses.some((b) => b.alive)) return false;
+    this.finish(true, 'victory');
+    return true;
   }
 
   /* ------------------------------------------------------------ enemies -- */
 
   spawnWave() {
-    const t = this.time;
-    const pool = [['slime', 1]];
-    if (t > 12) pool.push(['bat', 0.7]);
-    if (t > 28) pool.push(['goblin', 1]);
-    if (t > 50) pool.push(['skeleton', 0.8]);
-    if (t > 85) pool.push(['golem', 0.18]);
-    if (t > 120) pool.push(['golem', 0.3], ['skeleton', 1]);
-    const count = t > 100 ? 5 : t > 30 ? 4 : 3;
+    const st = this.stage;
+    if (!st) return;
+    const pool = st.pool;
+    const total = pool.reduce((s, p) => s + p[1], 0);
+    const count = st.batch + (this.rng() < 0.4 ? 1 : 0);
     for (let i = 0; i < count; i++) {
-      const total = pool.reduce((s, p) => s + p[1], 0);
       let r = this.rng() * total;
-      let type = 'slime';
+      let type = pool[0][0];
       for (const [k, w] of pool) {
         r -= w;
         if (r < 0) {
@@ -1159,15 +1247,26 @@ export class Arena {
     }
   }
 
-  spawnEnemy(type) {
-    if (this.enemies.filter((e) => e.active).length >= MAX_ENEMIES) return null;
+  spawnEnemy(type, opts = {}) {
     const def = ENEMY_TYPES[type];
     if (!def) return null;
-    const scale = 1 + this.time / 70;
+    const st = this.stage;
+    const cap = st ? st.maxEnemies : MAX_ENEMIES;
+    const active = this.enemies.reduce((n, e) => n + (e.active ? 1 : 0), 0) + this.bosses.length;
+    if (opts.x === undefined && active >= cap) return null;
+    const hpMul = st ? st.hpMul : 1;
+    const dmgMul = st ? st.dmgMul : 1;
+    const speedMul = st ? st.speedMul : 1;
+    const runFrac = st ? Math.min(1, this.time / st.duration) : 0;
     // spawn on the ring just outside the camera's visible ground rectangle:
     // monsters walk in from beyond the screen edge, never pop in on it
-    this.placeCamera();
-    const spot = this.offscreenPoint(0.9, 2.4);
+    let spot;
+    if (opts.x !== undefined) {
+      spot = { x: opts.x, z: opts.z };
+    } else {
+      this.placeCamera();
+      spot = this.offscreenPoint(0.9, 2.4);
+    }
     const slot = this.enemies.find((e) => !e.active);
     const e = slot || {};
     e.active = true;
@@ -1180,11 +1279,14 @@ export class Arena {
     e.z = spot.z;
     // flyers come over the top instead of through the ground
     e.y = def.y || 0;
-    e.hp = def.hp * scopeHp(this.time) * (def.elite ? 1 + this.time / 120 : 1);
+    e.hp = def.hp * hpMul * (1 + runFrac * 0.8) * (def.elite ? 1 + this.time / 120 : 1);
     e.maxHp = e.hp;
-    e.speed = def.speed * (1 + Math.min(0.35, this.time / 400));
-    e.dmg = def.dmg * (1 + this.time / 200);
+    e.speed = def.speed * speedMul;
+    e.dmg = def.dmg * dmgMul;
     e.radius = def.radius * ENEMY_SCALE;
+    e.armor = def.armor || 0;
+    e.ranged = def.ranged ? { ...def.ranged, dmg: def.ranged.dmg * dmgMul } : null;
+    e.fireCd = def.ranged ? 0.7 + this.rng() * def.ranged.cd : 0;
     e.flash = 0;
     e.slowT = 0;
     e.burnT = 0;
@@ -1198,44 +1300,80 @@ export class Arena {
     return e;
   }
 
-  spawnBoss(kind) {
+  spawnBoss(kind, opts = {}, z2) {
     const def = BOSSES[kind];
+    if (!def) return null;
+    // accept both spawnBoss(kind, {x,z}) and spawnBoss(kind, x, z)
+    if (typeof opts === 'number') opts = { x: opts, z: z2 ?? 0 };
     const group = buildBoss(kind);
     // bosses also enter from beyond the screen edge, a little further out so
     // the arrival reads as an approach rather than a pop-in
-    this.placeCamera();
-    const spot = this.offscreenPoint(2.5, 3.5);
+    let spot;
+    if (opts.x !== undefined) {
+      spot = { x: opts.x, z: opts.z };
+    } else {
+      this.placeCamera();
+      spot = this.offscreenPoint(2.5, 3.5);
+    }
+    const homeY = def.flyH || 0;
     group.scale.setScalar(BOSS_SCALE);
-    group.position.set(spot.x, 0, spot.z);
+    group.position.set(spot.x, homeY, spot.z);
     this.scene.add(group);
-    this.boss = {
+    const st = this.stage;
+    const runFrac = st ? Math.min(1, this.time / st.duration) : 0;
+    // more bosses on the field means each one is a little lighter, so a stage
+    // stays a 1~2 minute fight instead of a war of attrition
+    const bossCount = st ? st.bossPlan.length : 1;
+    const countFactor = 1 / (1 + 0.3 * Math.max(0, bossCount - 1));
+    const hp = 48 * def.hpMul * (st ? st.bossHpMul : 1) * (1 + runFrac * 0.35) * countFactor;
+    const b = {
       boss: true,
       kind,
       type: null,
       group,
+      parts: group.userData.parts || {},
       x: spot.x,
       z: spot.z,
-      hp: 180 * def.hpMul * (1 + this.time / 150),
-      maxHp: 0,
-      speed: 1.25,
-      dmg: def.dmg,
+      homeY,
+      hp,
+      maxHp: hp,
+      speed: 1.25 * (def.fly ? 1.15 : 1),
+      dmg: def.dmg * (st ? st.bossDmgMul : 1),
       radius: def.radius * BOSS_SCALE,
       height: def.height * BOSS_SCALE,
       flash: 0,
       slowT: 0,
       burnT: 0,
       poisonT: 0,
+      dotT: 0,
       kx: 0,
       kz: 0,
       alive: true,
       dead: false,
-      cdb: 2.2,
       name: def.name,
-      bob: 0,
+      fly: !!def.fly,
+      facing: 0,
+      state: 'walk',
+      t: 0,
+      animP: 0,
+      pose: 0,
+      atkCd: 1.5 + this.rng() * 1.2,
+      cds: {},
+      lastMoveId: null,
+      move: null,
+      tx: spot.x,
+      tz: spot.z,
+      dashing: null,
+      spiraling: null,
+      touchCd: 0,
+      bob: this.rng() * TAU,
+      telegraph: null,
     };
-    this.boss.maxHp = this.boss.hp;
-    this.onEvent('bossSpawn', { name: def.name });
+    this.bosses.push(b);
+    this.bossesSpawned = (this.bossesSpawned || 0) + 1;
+    this.onEvent('bossSpawn', { name: def.name, kind });
     this.sfx?.boss?.();
+    return b;
   }
 
   updateEnemies(dt) {
@@ -1266,10 +1404,27 @@ export class Arena {
       }
       // contact with player handled by distance below
       const reach = e.radius + HERO_RADIUS;
-      if (d > reach) {
-        e.x += (dx / d) * sp * dt;
-        e.z += (dz / d) * sp * dt;
-      } else if (this.hero.invuln <= 0 && this.hp > 0) {
+      let hold = false;
+      // ranged families stop at their firing band and shoot from there
+      if (e.ranged) {
+        e.fireCd -= dt;
+        if (d <= e.ranged.range && d > reach) {
+          hold = true;
+          if (e.fireCd <= 0 && this.hp > 0 && this.hero.invuln <= 0) {
+            e.fireCd = e.ranged.cd;
+            this.fireEnemyBullet(e.x, e.z, Math.atan2(dx, dz), e.ranged.speed, e.ranged.dmg, e.ranged.color, e.ranged.r);
+          }
+        }
+      }
+      if (!hold) {
+        if (d > reach) {
+          e.x += (dx / d) * sp * dt;
+          e.z += (dz / d) * sp * dt;
+        } else if (this.hero.invuln <= 0 && this.hp > 0) {
+          this.damageHero(e.dmg);
+          this.pushEnemy(e, hx, hz, 4);
+        }
+      } else if (this.hero.invuln <= 0 && this.hp > 0 && d <= reach) {
         this.damageHero(e.dmg);
         this.pushEnemy(e, hx, hz, 4);
       }
@@ -1280,6 +1435,21 @@ export class Arena {
         e.kz *= 0.86;
         if (Math.abs(e.kx) < 0.02) e.kx = 0;
         if (Math.abs(e.kz) < 0.02) e.kz = 0;
+      }
+      // a boss owns the ground around itself: lesser monsters are shoved clear
+      // of its aura, which keeps the boss itself in the line of fire instead
+      // of hiding behind a wall of trash
+      for (const boss of this.bosses) {
+        if (!boss.alive) continue;
+        const br = boss.radius + e.radius + 0.9;
+        const bx = e.x - boss.x;
+        const bz = e.z - boss.z;
+        const bd = Math.hypot(bx, bz);
+        if (bd > 0.001 && bd < br) {
+          const push = (br - bd) * Math.min(0.6, dt * 14);
+          e.x += (bx / bd) * push;
+          e.z += (bz / bd) * push;
+        }
       }
       e.bob += dt * (e.fly ? 9 : 4);
       e.height = e.fly ? Math.sin(e.bob) * 0.12 : 0;
@@ -1394,11 +1564,12 @@ export class Arena {
       this.shadowMesh.setMatrixAt(shadowIdx, dummy.matrix);
       shadowIdx++;
     }
-    // boss shadow (soft, wide)
-    if (this.boss && this.boss.alive && shadowIdx < maxShadow) {
-      dummy.position.set(this.boss.x, 0.025, this.boss.z);
+    // boss shadows (one per living boss)
+    for (const b of this.bosses) {
+      if (!b.alive || shadowIdx >= maxShadow) continue;
+      dummy.position.set(b.x, 0.025, b.z);
       dummy.rotation.set(-Math.PI / 2, 0, 0);
-      dummy.scale.setScalar(this.boss.radius * 2.1);
+      dummy.scale.setScalar(b.radius * 2.1);
       dummy.updateMatrix();
       this.shadowMesh.setMatrixAt(shadowIdx, dummy.matrix);
       shadowIdx++;
@@ -1488,12 +1659,18 @@ export class Arena {
         }
       }
       if (p.life <= 0) continue;
-      if (this.boss && this.boss.alive && !p.hits.has(this.boss)) {
-        if (dist2(p.x, p.z, this.boss.x, this.boss.z) < (this.boss.radius + p.r) ** 2) {
-          p.hits.add(this.boss);
-          this.hitEnemy(this.boss, p.dmg, { crit: p.crit, element: p.kind });
+      for (const boss of this.bosses) {
+        if (!boss.alive || p.hits.has(boss)) continue;
+        if (dist2(p.x, p.z, boss.x, boss.z) < (boss.radius + p.r) ** 2) {
+          p.hits.add(boss);
+          this.hitEnemy(boss, p.dmg, { crit: p.crit, element: p.kind });
+          if (p.burn) boss.burnT = Math.max(boss.burnT, 2.2);
+          if (p.slow) boss.slowT = Math.max(boss.slowT, 1.4);
           if (p.pierce > 0) p.pierce--;
-          else p.life = 0;
+          else {
+            p.life = 0;
+            break;
+          }
         }
       }
       if (p.life > 0) next.push(p);
@@ -1545,73 +1722,542 @@ export class Arena {
     return best;
   }
 
-  /* -------------------------------------------------------------- boss -- */
+  /* ------------------------------------------------------------- bosses -- */
 
-  updateBoss(dt) {
-    const b = this.boss;
-    if (!b) return;
+  /**
+   * Every living boss is updated. A later boss arriving never freezes an
+   * earlier one: they each own their position, attack state and animation.
+   */
+  updateBosses(dt) {
+    // iterate a copy: a boss dying mid-frame splices itself out of the array
+    for (const b of [...this.bosses]) {
+      if (!b.alive) continue;
+      this.updateBoss(b, dt);
+    }
+  }
+
+  updateBoss(b, dt) {
     b.flash = Math.max(0, b.flash - dt);
-    const dx = this.hero.x - b.x;
-    const dz = this.hero.z - b.z;
-    const d = Math.hypot(dx, dz) || 1;
-    const sp = b.speed * (b.slowT > 0 ? 0.5 : 1);
     if (b.slowT > 0) b.slowT -= dt;
-    if (d > b.radius + HERO_RADIUS) {
-      b.x += (dx / d) * sp * dt;
-      b.z += (dz / d) * sp * dt;
-    } else if (this.hero.invuln <= 0) {
-      this.damageHero(b.dmg);
-    }
-    b.group.position.set(b.x, Math.sin(this.time * 2) * 0.05, b.z);
-    b.group.rotation.y = Math.atan2(dx, dz);
-    // boss idle animation: club sway, orbiting shards, pulsing aura
-    const parts = b.group.userData.parts;
-    if (parts) {
-      if (parts.club) parts.club.rotation.z = 0.55 + Math.sin(this.time * 1.8) * 0.14;
-      if (parts.headClub) parts.headClub.position.y = 1.78 + Math.sin(this.time * 1.8) * 0.05;
-      if (parts.shards) {
-        parts.shards.forEach((s, i) => {
-          s.rotation.y = this.time * 0.7 + i;
-          s.rotation.x = Math.sin(this.time * 0.9 + i) * 0.4;
-        });
-      }
-      if (parts.aura) {
-        parts.aura.rotation.z = this.time * 0.9;
-        parts.aura.scale.setScalar(1 + Math.sin(this.time * 3) * 0.06);
-      }
-      if (parts.ring) parts.ring.rotation.z = this.time * 0.6;
-      if (parts.heart) parts.heart.scale.setScalar(1 + Math.sin(this.time * 4) * 0.08);
-    }
-    // stomp / radial burst
-    b.cdb -= dt;
-    if (b.cdb <= 0) {
-      b.cdb = 3.6;
-      const n = 10;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * TAU + this.time;
-        this.bullets.push({
-          x: b.x,
-          z: b.z,
-          vx: Math.sin(a) * 5.2,
-          vz: Math.cos(a) * 5.2,
-          life: 3.2,
-          dmg: b.dmg * 0.5,
-          r: 0.28,
-        });
-      }
-      this.spawnRing(b.x, b.z, 0xff6a3c, 0.4, 2.6, 0.6);
-      this.sfx?.boss?.();
-    }
-    // burn/poison dots
+    const hx = this.hero.x;
+    const hz = this.hero.z;
+    const dx = hx - b.x;
+    const dz = hz - b.z;
+    const d = Math.hypot(dx, dz) || 1;
+
+    // damage over time from player elements
     if (b.burnT > 0 || b.poisonT > 0) {
+      const el = b.burnT > 0 ? 'fire' : 'forest';
       b.burnT = Math.max(0, b.burnT - dt);
       b.poisonT = Math.max(0, b.poisonT - dt);
       b.dotT = (b.dotT || 0) + dt;
       if (b.dotT > 0.4) {
         b.dotT = 0;
-        this.hitEnemy(b, this.stats.atk * 0.16, { element: 'fire' });
+        this.hitEnemy(b, this.stats.atk * 0.16, { element: el });
+        if (!b.alive) return;
       }
     }
+
+    if (b.state === 'walk') {
+      const standoff = b.fly ? 3.0 : 0.2;
+      const reach = b.radius + HERO_RADIUS + standoff;
+      b.facing = Math.atan2(dx, dz);
+      if (d > reach) {
+        const sp = b.speed * (b.slowT > 0 ? 0.5 : 1);
+        b.x += (dx / d) * sp * dt;
+        b.z += (dz / d) * sp * dt;
+      }
+      b.touchCd = Math.max(0, (b.touchCd || 0) - dt);
+      if (d < b.radius + HERO_RADIUS + 0.3 && b.touchCd <= 0 && this.hero.invuln <= 0 && this.hp > 0) {
+        this.damageHero(b.dmg * 0.55);
+        b.touchCd = 1.2;
+      }
+      b.pose = 0;
+      b.atkCd -= dt;
+      // only commit to an attack once the boss is close enough for its body
+      // language and ground mark to be read on screen
+      if (b.atkCd <= 0 && d <= 14) this.startBossMove(b, d);
+    } else if (b.state === 'windup') {
+      b.t -= dt;
+      const k = b.move.windup > 0 ? clamp(1 - b.t / b.move.windup, 0, 1) : 1;
+      b.pose = -k;
+      if (b.t <= 0) {
+        b.state = 'strike';
+        b.t = b.move.active;
+        b.pose = 1;
+        this.strikeBossMove(b);
+      }
+    } else if (b.state === 'strike') {
+      b.t -= dt;
+      b.pose = 1;
+      if (b.dashing) this.updateBossDash(b, dt);
+      if (b.spiraling) this.updateBossSpiral(b, dt);
+      if (b.t <= 0) {
+        b.state = 'recover';
+        b.t = b.move.recover;
+      }
+    } else if (b.state === 'recover') {
+      b.t -= dt;
+      b.pose = clamp(b.t / Math.max(0.001, b.move.recover), 0, 1);
+      if (b.t <= 0) {
+        b.state = 'walk';
+        b.pose = 0;
+        b.atkCd = 0.5 + this.rng() * 0.5;
+      }
+    }
+
+    // knockback from player pushes
+    if (b.kx || b.kz) {
+      b.x += b.kx * dt;
+      b.z += b.kz * dt;
+      b.kx *= 0.85;
+      b.kz *= 0.85;
+      if (Math.abs(b.kx) < 0.02) b.kx = 0;
+      if (Math.abs(b.kz) < 0.02) b.kz = 0;
+    }
+
+    // cooldowns tick down while the boss is not winding up a move
+    for (const id of Object.keys(b.cds)) {
+      if (b.cds[id] > 0) b.cds[id] = Math.max(0, b.cds[id] - dt);
+    }
+
+    // place and animate the body
+    this.separateBossFromHero(b);
+    if (b.group) {
+      const bob = b.homeY + Math.sin(this.time * 2 + b.bob) * (b.fly ? 0.16 : 0.05);
+      b.group.position.set(b.x, b.dashing && b.dashing.arc ? b.group.position.y : bob, b.z);
+      b.group.rotation.y = b.facing;
+    }
+    this.applyBossPose(b);
+  }
+
+  /** Bosses never share the dragon's tile: keep a readable standoff gap. */
+  separateBossFromHero(b) {
+    const minD = b.radius + HERO_RADIUS + 0.2;
+    const dx = b.x - this.hero.x;
+    const dz = b.z - this.hero.z;
+    const dd = Math.hypot(dx, dz);
+    if (dd >= minD) return;
+    const ax = dd > 0.001 ? dx / dd : Math.sin(b.facing || 0);
+    const az = dd > 0.001 ? dz / dd : Math.cos(b.facing || 0);
+    b.x = this.hero.x + ax * minD;
+    b.z = this.hero.z + az * minD;
+  }
+
+  /** Pick a ready move that can reach the hero and start its wind-up. */
+  startBossMove(b, dist, forceId = null) {
+    const moves = movesFor(b.kind);
+    const ready = forceId
+      ? moves.filter((m) => m.id === forceId)
+      : moves.filter((m) => (b.cds[m.id] || 0) <= 0 && dist <= m.range);
+    if (!ready.length) {
+      b.atkCd = 0.45;
+      return;
+    }
+    const move = ready.find((m) => m.id !== b.lastMoveId) || ready[0];
+    b.move = move;
+    b.lastMoveId = move.id;
+    b.state = 'windup';
+    b.t = move.windup;
+    b.pose = 0;
+    b.facing = Math.atan2(this.hero.x - b.x, this.hero.z - b.z);
+    b.tx = this.hero.x;
+    b.tz = this.hero.z;
+    const color = move.color ?? 0xff6a3c;
+    if (move.shape === 'circle' || move.shape === 'cone' || move.shape === 'line') {
+      const fromBoss = move.shape === 'cone' || move.shape === 'line';
+      b.telegraph = this.telegraph.spawn({
+        shape: move.shape,
+        x: fromBoss ? b.x : b.tx,
+        z: fromBoss ? b.z : b.tz,
+        angle: b.facing,
+        radius: move.radius || 2.5,
+        arc: move.arc || TAU,
+        length: move.length || 8,
+        width: move.width || 1.6,
+        dur: move.windup,
+        color,
+      });
+    }
+    this.onEvent('bossAttack', { name: b.name, move: move.name });
+    this.sfx?.boss?.();
+  }
+
+  /** The strike frame: run the move's effect primitive and start its cooldown. */
+  strikeBossMove(b) {
+    const m = b.move;
+    if (!m) return;
+    const dmg = b.dmg * (m.dmgMul || 1);
+    const color = m.color ?? 0xff6a3c;
+    // the ground mark has done its job: fade it out as the blow lands
+    if (b.telegraph && b.telegraph.life > 0) b.telegraph.life = Math.min(b.telegraph.life, 0.09);
+    switch (m.effect) {
+      case 'slam':
+        this.bossStrikeCircle(b.tx, b.tz, m.radius, dmg, color);
+        break;
+      case 'dualslam':
+        // both fists crash down: one crater in front of the boss, one on the
+        // hero's marked spot
+        this.bossStrikeCircle(
+          b.x + Math.sin(b.facing) * 1.7,
+          b.z + Math.cos(b.facing) * 1.7,
+          m.radius * 0.8,
+          dmg * 0.85,
+          color
+        );
+        this.bossStrikeCircle(b.tx, b.tz, m.radius, dmg, color);
+        break;
+      case 'leap':
+        b.dashing = {
+          fromX: b.x,
+          fromZ: b.z,
+          toX: b.tx,
+          toZ: b.tz,
+          t: 0,
+          dur: m.active,
+          radius: m.radius,
+          dmg,
+          color,
+          arc: true,
+          hit: false,
+        };
+        // land beside the hero, never on top of them
+        {
+          const lx = b.tx - b.x;
+          const lz = b.tz - b.z;
+          const ld = Math.hypot(lx, lz);
+          if (ld > 0.01) {
+            const stop = b.radius + HERO_RADIUS + 0.5;
+            b.dashing.toX = b.tx - (lx / ld) * stop;
+            b.dashing.toZ = b.tz - (lz / ld) * stop;
+          }
+        }
+        break;
+      case 'summon': {
+        const minions = m.minions || [['goblin', 3]];
+        for (const [type, n] of minions) {
+          for (let i = 0; i < n; i++) {
+            const a = this.rng() * TAU;
+            const r = 1.5 + this.rng() * 1.8;
+            const e = this.spawnEnemy(type, { x: b.x + Math.cos(a) * r, z: b.z + Math.sin(a) * r });
+            if (e) this.burst(e.x, e.z, 0.6, color, 6);
+          }
+        }
+        this.spawnRing(b.x, b.z, color, 0.55, 3.0, 0.6);
+        this.burst(b.x, b.z, 1.6, color, 18);
+        break;
+      }
+      case 'sweep': {
+        this.bossConeHit(b, m.arc, m.radius, dmg);
+        this.spawnRing(b.x, b.z, color, 0.4, m.radius, 0.6);
+        // sparks along the blade arc
+        for (let i = 0; i < 10; i++) {
+          const a = b.facing + (this.rng() - 0.5) * m.arc;
+          const r = m.radius * (0.55 + this.rng() * 0.45);
+          this.burst(b.x + Math.sin(a) * r, b.z + Math.cos(a) * r, 0.8, color, 3);
+        }
+        this.camShake = Math.min(0.7, this.camShake + 0.22);
+        break;
+      }
+      case 'dash': {
+        b.dashing = {
+          fromX: b.x,
+          fromZ: b.z,
+          toX: b.x + Math.sin(b.facing) * m.length,
+          toZ: b.z + Math.cos(b.facing) * m.length,
+          t: 0,
+          dur: m.active,
+          width: m.width,
+          dmg,
+          color,
+          line: true,
+          hit: false,
+        };
+        this.trail.emit(b.x, 1.2, b.z, 2.4, color, 0.4);
+        break;
+      }
+      case 'volley': {
+        const n = m.shots || 5;
+        const spread = m.spread || 0.5;
+        for (let i = 0; i < n; i++) {
+          const a = b.facing + (n > 1 ? (i - (n - 1) / 2) * (spread / (n - 1)) : 0);
+          this.fireEnemyBullet(b.x + Math.sin(a) * 0.8, b.z + Math.cos(a) * 0.8, a, m.bulletSpeed || 6, dmg, color, 0.26);
+        }
+        this.spawnRing(b.x, b.z, color, 0.35, 2.0, 0.5);
+        break;
+      }
+      case 'eruption': {
+        const n = m.strikes || 4;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU + this.rng() * 0.6;
+          const r = i === 0 ? 0 : 1.4 + this.rng() * 2.4;
+          const x = this.hero.x + Math.sin(a) * r;
+          const z = this.hero.z + Math.cos(a) * r;
+          this.spawnStrike(x, z, m.radius, dmg, color, 0.45 + i * 0.16);
+        }
+        break;
+      }
+      case 'spiral':
+        b.spiraling = {
+          t: 0,
+          dur: m.active,
+          interval: m.active / Math.max(1, m.shots || 12),
+          acc: 0,
+          fired: 0,
+          shots: m.shots || 12,
+          dmg,
+          speed: m.bulletSpeed || 5.2,
+          color,
+        };
+        break;
+      case 'nova': {
+        this.bossStrikeCircle(b.x, b.z, m.radius, dmg, color);
+        this.spawnRing(b.x, b.z, 0xffffff, 0.5, m.radius * 0.75, 0.5);
+        break;
+      }
+      case 'spears': {
+        const n = m.strikes || 3;
+        for (let i = 0; i < n; i++) {
+          const a = b.facing + (i - (n - 1) / 2) * 0.7;
+          this.spawnStrike(this.hero.x + Math.sin(a) * 1.6, this.hero.z + Math.cos(a) * 1.6, m.radius, dmg, color, 0.4 + i * 0.18);
+        }
+        break;
+      }
+      case 'blink': {
+        const oldX = b.x;
+        const oldZ = b.z;
+        const a = Math.atan2(this.hero.x - b.x, this.hero.z - b.z) + (this.rng() < 0.5 ? 1 : -1) * 1.9;
+        b.x = clamp(this.hero.x + Math.sin(a) * 2.8, -55, 55);
+        b.z = clamp(this.hero.z + Math.cos(a) * 2.8, -55, 55);
+        b.facing = Math.atan2(this.hero.x - b.x, this.hero.z - b.z);
+        this.spawnRing(oldX, oldZ, color, 0.4, 2.2, 0.5);
+        this.spawnRing(b.x, b.z, color, 0.4, 2.2, 0.5);
+        this.burst(b.x, b.z, 1.2, color, 12);
+        this.bossConeHit(b, m.arc, m.radius, dmg);
+        break;
+      }
+      default:
+        break;
+    }
+    b.cds[m.id] = m.cd;
+  }
+
+  /** A moving hitbox: line dash, flying dive, or leap with an impact landing. */
+  updateBossDash(b, dt) {
+    const dsh = b.dashing;
+    dsh.t += dt;
+    const k = Math.min(1, dsh.t / dsh.dur);
+    b.x = lerp(dsh.fromX, dsh.toX, k);
+    b.z = lerp(dsh.fromZ, dsh.toZ, k);
+    if (dsh.arc && b.group) b.group.position.y = b.homeY + Math.sin(k * Math.PI) * 1.5;
+
+    if (!dsh.hit) {
+      if (dsh.line) {
+        if (this.pointNearSegment(this.hero.x, this.hero.z, dsh.fromX, dsh.fromZ, dsh.toX, dsh.toZ) < dsh.width + HERO_RADIUS) {
+          dsh.hit = true;
+          this.damageHero(dsh.dmg);
+        }
+      } else if (dist2(b.x, b.z, this.hero.x, this.hero.z) < (dsh.radius + HERO_RADIUS) ** 2) {
+        dsh.hit = true;
+        this.damageHero(dsh.dmg);
+      }
+    }
+    if (k >= 1) {
+      if (dsh.arc) {
+        this.bossStrikeCircle(b.x, b.z, dsh.radius, dsh.dmg * 0.8, dsh.color);
+      } else if (dsh.line) {
+        this.burst(b.x, b.z, 1.4, dsh.color, 12);
+      }
+      b.dashing = null;
+    }
+  }
+
+  /** Rotating fireball / feather volley spread over the strike window. */
+  updateBossSpiral(b, dt) {
+    const s = b.spiraling;
+    s.t += dt;
+    s.acc += dt;
+    while (s.fired < s.shots && s.acc >= s.interval) {
+      s.acc -= s.interval;
+      const a = s.fired * 0.85 + this.rng() * 0.2;
+      this.fireEnemyBullet(b.x + Math.sin(a) * 0.9, b.z + Math.cos(a) * 0.9, a, s.speed, s.dmg, s.color, 0.24);
+      s.fired++;
+    }
+    if (s.t >= s.dur) b.spiraling = null;
+  }
+
+  /** Delayed ground strikes (lava geysers, lightning, ice spears). */
+  spawnStrike(x, z, radius, dmg, color, delay) {
+    this.strikes.push({
+      x,
+      z,
+      radius,
+      dmg,
+      color,
+      t: delay,
+      telegraph: this.telegraph.spawn({ shape: 'circle', x, z, radius, dur: delay, color }),
+    });
+  }
+
+  updateStrikes(dt) {
+    if (!this.strikes.length) return;
+    const keep = [];
+    for (const s of this.strikes) {
+      s.t -= dt;
+      if (s.t <= 0) {
+        this.bossStrikeCircle(s.x, s.z, s.radius, s.dmg, s.color);
+      } else {
+        keep.push(s);
+      }
+    }
+    this.strikes = keep;
+  }
+
+  /** Damage the hero if standing in a boss's circular strike, plus its VFX. */
+  bossStrikeCircle(x, z, radius, dmg, color) {
+    if (this.hp > 0 && dist2(x, z, this.hero.x, this.hero.z) < (radius + HERO_RADIUS) ** 2) {
+      this.damageHero(dmg);
+    }
+    this.flare.emit(x, 0.9, z, radius * 1.7, 0xffffff, 0.2, 1);
+    this.spawnRing(x, z, 0xffffff, 0.24, radius * 1.02, 0.9);
+    this.spawnRing(x, z, color, 0.5, radius, 0.7);
+    this.flare.emit(x, 0.7, z, radius * 0.85, color, 0.3, 1);
+    this.burst(x, z, Math.min(2.2, 0.5 + radius * 0.4), color, Math.round(8 + radius * 3));
+    this.camShake = Math.min(0.9, this.camShake + 0.2 + radius * 0.03);
+    this.sfx?.zap?.();
+  }
+
+  /** Damage the hero if inside the boss's forward cone. */
+  bossConeHit(b, arc, radius, dmg) {
+    const dx = this.hero.x - b.x;
+    const dz = this.hero.z - b.z;
+    const d = Math.hypot(dx, dz);
+    if (d > radius + HERO_RADIUS) return false;
+    let diff = Math.atan2(dx, dz) - b.facing;
+    while (diff > Math.PI) diff -= TAU;
+    while (diff < -Math.PI) diff += TAU;
+    if (Math.abs(diff) > arc / 2 + 0.1) return false;
+    this.damageHero(dmg);
+    return true;
+  }
+
+  /** Closest distance from a point to a line segment (dash hit test). */
+  pointNearSegment(px, pz, ax, az, bx, bz) {
+    const vx = bx - ax;
+    const vz = bz - az;
+    const len2 = vx * vx + vz * vz || 1;
+    const t = clamp(((px - ax) * vx + (pz - az) * vz) / len2, 0, 1);
+    const cx = ax + vx * t;
+    const cz = az + vz * t;
+    return Math.hypot(px - cx, pz - cz);
+  }
+
+  /**
+   * Readable body language: wind-up lifts the weapon/torso back, the strike
+   * throws it forward, recovery eases home. Idle parts keep breathing so a
+   * standing boss never looks like a frozen prop.
+   */
+  applyBossPose(b) {
+    const p = b.parts || {};
+    if (!b.group) return;
+    const t = this.time;
+    const pose = b.pose || 0;
+    const lift = Math.max(0, -pose);
+    const swing = Math.max(0, pose);
+    // squash-and-stretch reads from the overhead camera far better than a
+    // pure vertical swing, whose motion is foreshortened almost to nothing
+    const squash = b.fly ? swing * 0.05 : swing * 0.12;
+    b.group.scale.set(
+      BOSS_SCALE * (1 + swing * 0.06),
+      BOSS_SCALE * (1 - squash + lift * 0.03),
+      BOSS_SCALE * (1 + swing * 0.06)
+    );
+
+    switch (b.kind) {
+      case 'goblin-king':
+        if (p.clubArm) {
+          // horizontal club sweep: back on the wind-up, across the front on the
+          // strike, so the swing stays readable from above
+          p.clubArm.rotation.y = -1.3 * lift + 1.25 * swing;
+          p.clubArm.rotation.x = -0.2 - lift * 0.45 + swing * 0.35;
+        }
+        if (p.headClub) p.headClub.rotation.y = t * 1.2;
+        b.group.rotation.x = swing * 0.16;
+        b.group.position.y += swing * 0.02;
+        break;
+      case 'bone-knight':
+        if (p.swordArm) {
+          p.swordArm.rotation.y = -1.1 * lift + 1.25 * swing;
+          p.swordArm.rotation.x = lift * 0.55 + swing * 0.25;
+        }
+        b.group.rotation.x = swing * 0.14;
+        break;
+      case 'magma-golem':
+        if (p.armL) p.armL.rotation.x = -0.1 - lift * 1.2 + swing * 1.05;
+        if (p.armR) p.armR.rotation.x = -0.1 - lift * 1.2 + swing * 1.05;
+        b.group.rotation.x = swing * 0.1;
+        break;
+      case 'storm-wyvern':
+        if (p.wingL) {
+          p.wingL.rotation.z = 0.15 + Math.sin(t * 5.5) * 0.35 - lift * 0.5 + swing * 0.7;
+          p.wingL.rotation.x = -lift * 0.3;
+        }
+        if (p.wingR) {
+          p.wingR.rotation.z = -0.15 - Math.sin(t * 5.5) * 0.35 + lift * 0.5 - swing * 0.7;
+          p.wingR.rotation.x = -lift * 0.3;
+        }
+        if (p.tail) p.tail.rotation.y = Math.sin(t * 1.6) * 0.3;
+        b.group.rotation.x = lift * 0.35 - swing * 0.3;
+        break;
+      case 'frost-lich':
+        if (p.staffArm) {
+          p.staffArm.rotation.x = -0.1 - lift * 1.0 + swing * 0.85;
+          p.staffArm.rotation.z = -lift * 0.12;
+        }
+        if (p.crown) p.crown.rotation.y = t * 2.2;
+        b.group.rotation.x = swing * 0.08;
+        break;
+      default:
+        break;
+    }
+
+    // shared idle life
+    if (p.aura) {
+      p.aura.rotation.z = t * 0.8;
+      p.aura.scale.setScalar(1 + Math.sin(t * 3) * 0.07 + swing * 0.12);
+    }
+    if (p.ring) p.ring.rotation.z = t * 0.6;
+    if (p.heart) p.heart.scale.setScalar(1 + Math.sin(t * 4) * 0.08 + swing * 0.15);
+    if (p.shards) {
+      p.shards.forEach((s, i) => {
+        s.rotation.y = t * 0.7 + i;
+        s.rotation.x = Math.sin(t * 0.9 + i) * 0.4;
+        s.position.y = s.position.y || 0;
+      });
+    }
+    if (p.pool) p.pool.material.opacity = 0.16 + Math.sin(t * 2.4) * 0.06 + swing * 0.1;
+    if (b.telegraph && b.state === 'windup' && b.telegraph.root.visible) {
+      b.telegraph.root.rotation.y = b.facing;
+    }
+  }
+
+  /** One enemy projectile with its own colour (imps, wisps, boss volleys). */
+  fireEnemyBullet(x, z, angle, speed, dmg, color, r = 0.22) {
+    if (this.bullets.length > 170) return null;
+    const b = {
+      x,
+      z,
+      vx: Math.sin(angle) * speed,
+      vz: Math.cos(angle) * speed,
+      life: 2.9,
+      dmg,
+      r,
+      color: color ?? 0xff4d6d,
+      t: 0,
+    };
+    this.bullets.push(b);
+    this.flare.emit(x, 0.8, z, 0.45, b.color, 0.16, 1);
+    return b;
   }
 
   updateBullets(dt) {
@@ -1623,32 +2269,35 @@ export class Arena {
       b.t = (b.t || 0) + dt;
       if (b.t > 0.05) {
         b.t = 0;
-        this.trail.emit(b.x, 0.9 * ENEMY_SCALE + 0.1, b.z, 0.7, 0xff4d6d, 0.22);
+        this.trail.emit(b.x, 0.7, b.z, 0.7, b.color ?? 0xff4d6d, 0.22);
       }
       if (dist2(b.x, b.z, this.hero.x, this.hero.z) < (b.r + HERO_RADIUS) ** 2) {
         this.damageHero(b.dmg);
-        this.flare.emit(b.x, 0.6, b.z, 0.7, 0xff5a7a, 0.24, 1);
+        this.flare.emit(b.x, 0.6, b.z, 0.7, b.color ?? 0xff5a7a, 0.24, 1);
         b.life = 0;
       }
       if (b.life > 0) next.push(b);
     }
     this.bullets = next;
     const dummy = new THREE.Object3D();
-    const n = Math.min(this.bullets.length, 80);
+    const n = Math.min(this.bullets.length, 180);
     this.bulletMesh.count = n;
     for (let i = 0; i < n; i++) {
       const b = this.bullets[i];
-      dummy.position.set(b.x, 0.9 * ENEMY_SCALE, b.z);
+      dummy.position.set(b.x, 0.72, b.z);
       const pulse = 1 + Math.sin(this.time * 18 + i) * 0.14;
-      dummy.scale.setScalar(b.r * 1.6 * pulse);
+      dummy.scale.setScalar(b.r * 1.7 * pulse);
       dummy.rotation.set(0, this.time * 8 + i, 0);
       dummy.updateMatrix();
       this.bulletMesh.setMatrixAt(i, dummy.matrix);
+      const c = COLOR_CACHE(b.color ?? 0xff4d6d);
+      this.bulletMesh.instanceColor.setXYZ(i, c.r * 1.6, c.g * 1.6, c.b * 1.6);
     }
     this.bulletMesh.instanceMatrix.needsUpdate = true;
+    this.bulletMesh.instanceColor.needsUpdate = true;
   }
 
-  /* --------------------------------------------------------------- gems -- */
+  /* --------------------------------------------------------------- gems -- */  /* --------------------------------------------------------------- gems -- */
 
   updateGems(dt) {
     const magnet = this.stats.magnet;
@@ -1925,7 +2574,12 @@ export class Arena {
     for (const e of this.enemies) {
       if (e.active) this.pushEnemy(e, this.hero.x, this.hero.z, 7);
     }
+    for (const b of this.bosses) {
+      if (b.alive) this.pushEnemy(b, this.hero.x, this.hero.z, 5);
+    }
     for (const b of this.bullets) b.life = 0;
+    this.strikes = [];
+    this.telegraph.clear();
     this.burst(this.hero.x, this.hero.z, 2.4, 0xffd35c, 22);
     this.burst(this.hero.x, this.hero.z, 1.2, 0x9cf6ff, 14);
     this.last = performance.now();
@@ -1939,10 +2593,14 @@ export class Arena {
     this.ended = true;
     this.paused = true;
     this.gameOverReason = reason;
+    this.telegraph.clear();
     const result = {
       win,
       time: this.time,
       wave: this.wave,
+      stage: this.stage ? this.stage.n : 1,
+      stageName: this.stage ? this.stage.name : '',
+      waveCount: this.stage ? this.stage.waveCount : 1,
       kills: this.kills,
       level: this.level,
       gold: this.goldEarned,
@@ -1957,7 +2615,19 @@ export class Arena {
   }
 
   hudState() {
-    const boss = this.boss;
+    // nearest first so the most relevant boss sits at the top of the stack
+    const bosses = this.bosses
+      .filter((b) => b.alive)
+      .map((b) => ({
+        kind: b.kind,
+        name: b.name,
+        hp: Math.max(0, b.hp),
+        maxHp: b.maxHp,
+        hpPct: Math.max(0, b.hp / b.maxHp),
+        dist: Math.hypot(b.x - this.hero.x, b.z - this.hero.z),
+        state: b.state,
+      }))
+      .sort((a, b) => a.dist - b.dist);
     return {
       hp: this.hp,
       maxHp: this.maxHp,
@@ -1967,14 +2637,18 @@ export class Arena {
       level: this.level,
       time: this.time,
       wave: this.wave,
+      stage: this.stage ? this.stage.n : 1,
+      stageName: this.stage ? this.stage.name : '',
+      stageDuration: this.stage ? this.stage.duration : 0,
       kills: this.kills,
       gold: this.goldEarned,
       gems: this.gemsEarned,
       enemies: this.enemies.filter((e) => e.active).length,
       projectiles: this.projectiles.length,
       gemsOnGround: this.gems.length,
-      bossName: boss ? boss.name : null,
-      bossHpPct: boss ? boss.hp / boss.maxHp : 0,
+      bosses,
+      bossName: bosses[0] ? bosses[0].name : null,
+      bossHpPct: bosses[0] ? bosses[0].hpPct : 0,
       haste: this.hasteT > 0 ? this.hasteT : 0,
       paused: this.paused,
     };

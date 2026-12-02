@@ -377,6 +377,205 @@ function golemGeo() {
   return mergeParts(parts);
 }
 
+/* ------------------------------------------------------------------ imp -- */
+
+function impGeo() {
+  const parts = [];
+
+  // hunched ember-red body with a molten belly
+  parts.push(shade(place(sph(0.2, 10, 8), { pos: [0, 0.4, 0], scale: [1, 1.06, 0.9] }), 0xff7a4a, 0x7a1c18));
+  parts.push(paint(place(sph(0.11, 8, 6), { pos: [0, 0.36, 0.14], scale: [1, 1.1, 0.6] }), 0xffc46a));
+
+  // head, horns, long ears
+  parts.push(shade(place(sph(0.19, 11, 9), { pos: [0, 0.66, 0.02], scale: [1, 0.95, 1] }), 0xff8a5c, 0x8a2418));
+  for (const s of [-1, 1]) {
+    parts.push(paint(place(cone(0.05, 0.22, 5), { pos: [s * 0.12, 0.82, -0.02], rot: [0.3, 0, s * 0.35] }), 0x2a1a24));
+    parts.push(paint(place(cone(0.04, 0.14, 4), { pos: [s * 0.19, 0.66, 0], rot: [0, 0, s * 1.3] }), 0xd85a34));
+    parts.push(paint(place(sph(0.045, 7, 6), { pos: [s * 0.075, 0.68, 0.16] }), 0xffe14d));
+    parts.push(paint(place(sph(0.022, 5, 4), { pos: [s * 0.075, 0.68, 0.19] }), 0x2a0602));
+    parts.push(paint(place(cone(0.012, 0.045, 4), { pos: [s * 0.035, 0.58, 0.16], rot: [Math.PI, 0, 0] }), 0xfff2e2));
+  }
+
+  // small bat wings
+  for (const s of [-1, 1]) {
+    const wing = new THREE.BufferGeometry();
+    wing.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [0, 0, 0, s * 0.38, 0.16, -0.04, s * 0.25, -0.07, 0.04, 0, 0, 0, s * 0.25, -0.07, 0.04, s * 0.08, -0.15, 0.03],
+        3
+      )
+    );
+    wing.computeVertexNormals();
+    parts.push(shade(place(wing, { pos: [s * 0.14, 0.5, -0.06] }), 0xd85a44, 0x5c1414));
+  }
+
+  // arms, claws, ember in the right hand
+  for (const s of [-1, 1]) {
+    parts.push(paint(place(cap(0.035, 0.16, 3, 5), { pos: [s * 0.2, 0.42, 0.03], rot: [0, 0, s * 0.5] }), 0xe0603c));
+    parts.push(paint(place(sph(0.05, 6, 5), { pos: [s * 0.26, 0.3, 0.08] }), 0xb03a24));
+    parts.push(paint(place(cap(0.04, 0.1, 3, 5), { pos: [s * 0.09, 0.12, 0] }), 0x8a2a1c));
+  }
+  parts.push(paint(place(sph(0.075, 8, 6), { pos: [0.27, 0.34, 0.12] }), 0xffa63c));
+  parts.push(paint(place(sph(0.04, 6, 5), { pos: [0.27, 0.36, 0.16] }), 0xffe8a0));
+  parts.push(paint(place(cone(0.04, 0.28, 4), { pos: [0, 0.34, -0.2], rot: [-1.1, 0, 0] }), 0xb8422c));
+
+  return mergeParts(parts);
+}
+
+/* ------------------------------------------------------------------ orc -- */
+
+function orcGeo() {
+  const parts = [];
+
+  // broad torso and heavy head
+  parts.push(shade(place(sph(0.3, 10, 8), { pos: [0, 0.62, 0], scale: [1.12, 1, 0.86] }), 0x7d8a5a, 0x2f3a24));
+  parts.push(shade(place(sph(0.22, 10, 8), { pos: [0, 0.98, 0.03], scale: [1, 0.95, 1] }), 0x94a06a, 0x3a4628));
+  parts.push(paint(place(box(0.34, 0.08, 0.1), { pos: [0, 1.04, 0.15], rot: [0.15, 0, 0] }), 0x5c6a3a));
+  parts.push(paint(place(box(0.26, 0.1, 0.16), { pos: [0, 0.86, 0.13] }), 0x6f7a4a));
+  for (const s of [-1, 1]) {
+    parts.push(paint(place(cone(0.03, 0.12, 4), { pos: [s * 0.09, 0.92, 0.16] }), 0xfff4de));
+    parts.push(paint(place(sph(0.04, 6, 5), { pos: [s * 0.08, 0.99, 0.18] }), 0xff5a3c));
+    parts.push(paint(place(sph(0.018, 5, 4), { pos: [s * 0.08, 0.99, 0.2] }), 0x1a0402));
+    parts.push(paint(place(cone(0.05, 0.2, 4), { pos: [s * 0.21, 1.0, 0], rot: [0, 0, s * 1.25] }), 0x7d8a5a));
+  }
+  parts.push(paint(place(cone(0.05, 0.18, 5), { pos: [0, 1.2, 0] }), 0x1c1a14));
+
+  // bone shoulder plates over thick arms
+  for (const s of [-1, 1]) {
+    parts.push(paint(place(sph(0.13, 8, 6), { pos: [s * 0.3, 0.82, 0], scale: [1.1, 0.8, 1] }), 0x8a7a5a));
+    parts.push(paint(place(cap(0.07, 0.24, 3, 6), { pos: [s * 0.34, 0.62, 0.02], rot: [0, 0, s * 0.25] }), 0x6f7a4a));
+    parts.push(paint(place(sph(0.09, 6, 5), { pos: [s * 0.38, 0.4, 0.05], scale: [1.1, 0.9, 1.1] }), 0x5c6a3a));
+    parts.push(paint(place(cap(0.07, 0.2, 3, 6), { pos: [s * 0.12, 0.2, 0] }), 0x5c6a3a));
+    parts.push(paint(place(sph(0.07, 6, 5), { pos: [s * 0.12, 0.08, 0.04], scale: [1.1, 0.7, 1.4] }), 0x3a4428));
+  }
+  parts.push(paint(place(box(0.4, 0.08, 0.3), { pos: [0, 0.42, 0] }), 0x4a3018));
+  parts.push(paint(place(box(0.22, 0.2, 0.03), { pos: [0, 0.32, 0.15] }), 0x6b4a2a));
+
+  // double-bladed axe
+  parts.push(paint(place(box(0.05, 0.66, 0.05), { pos: [0.46, 0.72, 0.12], rot: [0, 0, -0.2] }), 0x6b4a2a));
+  parts.push(paint(place(box(0.26, 0.2, 0.05), { pos: [0.56, 1.02, 0.12], rot: [0, 0, -0.2] }), 0xb8c2d0));
+  parts.push(paint(place(box(0.2, 0.16, 0.04), { pos: [0.37, 1.0, 0.12], rot: [0, 0, -0.2] }), 0x8f99a9));
+
+  return mergeParts(parts);
+}
+
+/* ------------------------------------------------------------ frost wisp -- */
+
+function wispGeo() {
+  const parts = [];
+
+  // tapering frost shroud over a glowing core
+  parts.push(shade(place(cone(0.24, 0.62, 8), { pos: [0, 0.46, 0], rot: [Math.PI, 0, 0] }), 0xe8fbff, 0x3f8fc4));
+  parts.push(paint(place(sph(0.15, 9, 7), { pos: [0, 0.52, 0] }), 0x9fe8ff));
+  parts.push(paint(place(sph(0.08, 7, 6), { pos: [0, 0.52, 0.02] }), 0xffffff));
+
+  // hood and frozen face
+  parts.push(shade(place(sph(0.17, 10, 8), { pos: [0, 0.74, 0.01] }), 0xf2fdff, 0x6fb8d8));
+  parts.push(paint(place(sph(0.13, 8, 6), { pos: [0, 0.72, 0.06], scale: [1, 1.05, 0.6] }), 0x0c1c30));
+  for (const s of [-1, 1]) {
+    parts.push(paint(place(sph(0.028, 6, 5), { pos: [s * 0.05, 0.74, 0.14] }), 0xb6f4ff));
+    // icicle horns
+    parts.push(paint(place(cone(0.035, 0.18, 4), { pos: [s * 0.1, 0.86, -0.01], rot: [0.2, 0, s * 0.4] }), 0xdff8ff));
+    // arm spikes
+    parts.push(paint(place(cone(0.04, 0.2, 4), { pos: [s * 0.18, 0.5, 0.03], rot: [0, 0, s * 1.4] }), 0xbfeeff));
+  }
+
+  // orbiting ice shards
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    parts.push(
+      paint(place(ico(0.06, 0), { pos: [Math.cos(a) * 0.26, 0.42 + Math.sin(i * 2) * 0.12, Math.sin(a) * 0.26] }), 0xd8f8ff)
+    );
+  }
+
+  return mergeParts(parts);
+}
+
+/* -------------------------------------------------------------- gargoyle -- */
+
+function gargoyleGeo() {
+  const parts = [];
+
+  // crouched stone body
+  parts.push(shade(place(sph(0.26, 10, 8), { pos: [0, 0.44, 0], scale: [1, 0.9, 1.1] }), 0x9a94b0, 0x2e2a44));
+  parts.push(shade(place(sph(0.18, 10, 8), { pos: [0, 0.66, 0.12] }), 0xaba4c2, 0x35304c));
+  parts.push(paint(place(cone(0.05, 0.16, 4), { pos: [0, 0.64, 0.28], rot: [Math.PI / 2.2, 0, 0] }), 0x6f6888));
+
+  // horns, brow, ember eyes, fangs
+  for (const s of [-1, 1]) {
+    parts.push(paint(place(cone(0.05, 0.24, 4), { pos: [s * 0.1, 0.8, 0.04], rot: [-0.2, 0, s * 0.5] }), 0x7a7392));
+    parts.push(paint(place(box(0.12, 0.05, 0.08), { pos: [s * 0.07, 0.72, 0.24], rot: [0, 0, s * -0.2] }), 0x6f6888));
+    parts.push(paint(place(sph(0.035, 6, 5), { pos: [s * 0.06, 0.69, 0.25] }), 0xffb04d));
+    parts.push(paint(place(cone(0.012, 0.05, 4), { pos: [s * 0.035, 0.6, 0.24], rot: [Math.PI, 0, 0] }), 0xfff2e2));
+    // forelegs and claws
+    parts.push(paint(place(cap(0.05, 0.2, 3, 5), { pos: [s * 0.17, 0.24, 0.1] }), 0x847d9c));
+    parts.push(paint(place(sph(0.06, 6, 5), { pos: [s * 0.18, 0.1, 0.16], scale: [1, 0.7, 1.3] }), 0x5c5674));
+  }
+
+  // stone wings with jagged membrane
+  for (const s of [-1, 1]) {
+    const wing = new THREE.BufferGeometry();
+    wing.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [0, 0, 0, s * 0.58, 0.22, -0.08, s * 0.42, -0.12, 0.04, 0, 0, 0, s * 0.42, -0.12, 0.04, s * 0.2, -0.28, 0.02, 0, 0, 0, s * 0.3, 0.26, -0.02, s * 0.58, 0.22, -0.08],
+        3
+      )
+    );
+    wing.computeVertexNormals();
+    parts.push(shade(place(wing, { pos: [s * 0.18, 0.55, -0.08] }), 0x9a94b0, 0x35304c));
+  }
+
+  // tail
+  parts.push(paint(place(cone(0.05, 0.4, 4), { pos: [0, 0.34, -0.28], rot: [-1.2, 0, 0] }), 0x6f6888));
+
+  return mergeParts(parts);
+}
+
+/* ---------------------------------------------------------- armored knight -- */
+
+function knightGeo() {
+  const parts = [];
+  const plate = 0x8f96ad;
+  const plateDark = 0x555c72;
+  const trim = 0xffd35c;
+
+  // cuirass + fauld
+  parts.push(shade(place(box(0.34, 0.34, 0.24), { pos: [0, 0.66, 0] }), 0xb4bbd0, 0x4a5066));
+  parts.push(paint(place(box(0.38, 0.08, 0.26), { pos: [0, 0.5, 0] }), plateDark));
+  parts.push(paint(place(box(0.2, 0.12, 0.03), { pos: [0, 0.7, 0.13] }), trim));
+
+  // helmet with a glowing visor slit
+  parts.push(shade(place(sph(0.17, 10, 8), { pos: [0, 0.96, 0.01], scale: [1, 1.05, 1] }), 0xc8cfe2, 0x4a5066));
+  parts.push(paint(place(box(0.26, 0.05, 0.08), { pos: [0, 0.94, 0.13] }), 0x14161e));
+  parts.push(paint(place(box(0.2, 0.018, 0.02), { pos: [0, 0.95, 0.17] }), 0xff6a4a));
+  parts.push(paint(place(box(0.05, 0.2, 0.05), { pos: [0, 1.06, 0.0], rot: [0, 0, 0] }), 0xd85a3c));
+
+  // pauldrons, arms, gauntlets
+  for (const s of [-1, 1]) {
+    parts.push(shade(place(sph(0.11, 8, 6), { pos: [s * 0.24, 0.82, 0], scale: [1.1, 0.8, 1] }), 0xc8cfe2, 0x4a5066));
+    parts.push(paint(place(cap(0.055, 0.2, 3, 6), { pos: [s * 0.26, 0.62, 0.02] }), plate));
+    parts.push(paint(place(box(0.1, 0.09, 0.11), { pos: [s * 0.27, 0.46, 0.03] }), plateDark));
+    parts.push(paint(place(box(0.14, 0.3, 0.16), { pos: [s * 0.1, 0.22, 0] }), plate));
+    parts.push(paint(place(box(0.15, 0.09, 0.22), { pos: [s * 0.1, 0.06, 0.03] }), plateDark));
+  }
+
+  // kite shield on the left arm
+  parts.push(paint(place(box(0.06, 0.42, 0.3), { pos: [-0.38, 0.55, 0.06] }), 0x3f5a8a));
+  parts.push(paint(place(box(0.02, 0.3, 0.2), { pos: [-0.42, 0.55, 0.06] }), trim));
+
+  // heavy mace on the right
+  parts.push(paint(place(box(0.05, 0.5, 0.05), { pos: [0.4, 0.62, 0.12], rot: [0, 0, -0.12] }), 0x5a4630));
+  parts.push(paint(place(ico(0.14, 0), { pos: [0.42, 0.94, 0.12] }), 0x8f96ad));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    parts.push(paint(place(cone(0.04, 0.12, 4), { pos: [0.42 + Math.cos(a) * 0.13, 0.94 + Math.sin(a) * 0.13, 0.12], rot: [0, 0, -a] }), 0x6b7288));
+  }
+
+  return mergeParts(parts);
+}
+
 /* ----------------------------------------------------------------- boss -- */
 
 /** Bosses are individual groups so they can glow and animate individually. */
@@ -403,7 +602,6 @@ export function buildBoss(kind) {
     body.scale.set(1, 1.2, 0.9);
     body.position.y = 1.2;
     g.add(body);
-    // belly
     const belly = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 9), new THREE.MeshStandardMaterial({ color: 0xa8c96a, roughness: 0.7, flatShading: true }));
     belly.scale.set(1, 1.05, 0.55);
     belly.position.set(0, 1.05, 0.42);
@@ -434,7 +632,6 @@ export function buildBoss(kind) {
       tusk.position.set(s * 0.14, 1.66, 0.44);
       tusk.rotation.x = Math.PI;
       g.add(tusk);
-      // shoulder guard
       const pad = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), plate);
       pad.scale.set(1.1, 0.7, 1.1);
       pad.position.set(s * 0.72, 1.62, 0);
@@ -443,17 +640,14 @@ export function buildBoss(kind) {
       spike.position.set(s * 0.82, 1.85, 0);
       spike.rotation.z = s * 0.35;
       g.add(spike);
-      // arm
       const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.55, 4, 6), skin);
       arm.position.set(s * 0.78, 1.14, 0.05);
       arm.rotation.z = s * 0.18;
       g.add(arm);
-      // leg
       const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.4, 4, 6), skinDark);
       leg.position.set(s * 0.28, 0.42, 0);
       g.add(leg);
     }
-    // crown with gems
     const band = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.14, 12, 1, true), gold);
     band.position.y = 2.42;
     g.add(band);
@@ -468,23 +662,24 @@ export function buildBoss(kind) {
         g.add(gem);
       }
     }
-    // spiked club
+    // club arm on a shoulder pivot so the wind-up and slam read as motion
+    const clubArm = new THREE.Group();
+    clubArm.position.set(0.82, 1.55, 0.05);
+    g.add(clubArm);
     const club = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.17, 1.6, 6), new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 0.8, flatShading: true }));
-    club.position.set(1.05, 1.22, 0.1);
+    club.position.set(0.23, -0.33, 0.05);
     club.rotation.z = 0.55;
-    g.add(club);
+    clubArm.add(club);
     const headClub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), rock);
-    headClub.position.set(1.42, 1.78, 0.1);
-    g.add(headClub);
+    headClub.position.set(0.6, 0.23, 0.05);
+    clubArm.add(headClub);
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       const sp = new THREE.Mesh(cone(0.06, 0.2, 4), plate);
-      sp.position.set(1.42 + Math.cos(a) * 0.22, 1.78 + Math.sin(a) * 0.22, 0.1);
+      sp.position.set(0.6 + Math.cos(a) * 0.22, 0.23 + Math.sin(a) * 0.22, 0.05);
       sp.rotation.z = -a;
-      g.add(sp);
+      clubArm.add(sp);
     }
-    // tattered cape hanging behind the shoulders (flat, so it never hides the
-    // boss silhouette from the overhead camera)
     const cape = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.5, 1, 3), new THREE.MeshStandardMaterial({ color: 0x4a1f3a, roughness: 0.9, side: THREE.DoubleSide, flatShading: true }));
     cape.position.set(0, 1.15, -0.42);
     cape.rotation.x = 0.1;
@@ -493,9 +688,8 @@ export function buildBoss(kind) {
     aura.rotation.x = Math.PI / 2;
     aura.position.y = 0.1;
     g.add(aura);
-    g.userData.parts = { club, headClub, aura };
+    g.userData.parts = { clubArm, headClub, aura, head, body };
   } else if (kind === 'bone-knight') {
-    // torso armour
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.0, 0.62), dark);
     torso.position.y = 1.5;
     g.add(torso);
@@ -507,7 +701,6 @@ export function buildBoss(kind) {
       rune.position.set(0, 1.78 - i * 0.14, 0.43);
       g.add(rune);
     }
-    // skull + crown of horns
     const skull = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), new THREE.MeshStandardMaterial({ color: 0xf6f2e6, roughness: 0.45, flatShading: true }));
     skull.position.y = 2.3;
     g.add(skull);
@@ -539,20 +732,22 @@ export function buildBoss(kind) {
       foot.position.set(s * 0.24, 0.2, 0.06);
       g.add(foot);
     }
-    // great sword
+    // great sword on a shoulder pivot: sweeps sideways, dashes forward
+    const swordArm = new THREE.Group();
+    swordArm.position.set(0.68, 1.62, 0.08);
+    g.add(swordArm);
     const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.9, 0.07), new THREE.MeshStandardMaterial({ color: 0xc8d4e8, metalness: 0.9, roughness: 0.18 }));
-    blade.position.set(0.88, 1.5, 0.18);
+    blade.position.set(0.2, -0.12, 0.1);
     blade.rotation.z = -0.22;
-    g.add(blade);
+    swordArm.add(blade);
     const edge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.8, 0.02), new THREE.MeshStandardMaterial({ color: 0x9fe4ff, emissive: 0x33ccff, emissiveIntensity: 1.2, toneMapped: false }));
-    edge.position.set(0.94, 1.5, 0.22);
+    edge.position.set(0.26, -0.12, 0.14);
     edge.rotation.z = -0.22;
-    g.add(edge);
+    swordArm.add(edge);
     const guard = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.14), plate);
-    guard.position.set(0.7, 0.62, 0.14);
+    guard.position.set(0.02, -1.0, 0.06);
     guard.rotation.z = -0.22;
-    g.add(guard);
-    // ghostly aura ring at the feet
+    swordArm.add(guard);
     const aura = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.05, 6, 28), new THREE.MeshBasicMaterial({ color: 0x66e0ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     aura.rotation.x = Math.PI / 2;
     aura.position.y = 0.9;
@@ -561,14 +756,189 @@ export function buildBoss(kind) {
     cape.position.set(0, 1.3, -0.44);
     cape.rotation.x = 0.1;
     g.add(cape);
-    g.userData.parts = { aura, blade };
+    g.userData.parts = { aura, blade, swordArm, skull };
+  } else if (kind === 'storm-wyvern') {
+    const hide = new THREE.MeshStandardMaterial({ color: 0x5b4a86, roughness: 0.55, metalness: 0.25, flatShading: true });
+    const hideDark = new THREE.MeshStandardMaterial({ color: 0x362a58, roughness: 0.7, flatShading: true });
+    const spark = new THREE.MeshStandardMaterial({ color: 0xbfe0ff, emissive: 0x7a5cff, emissiveIntensity: 2.2, toneMapped: false });
+
+    // long serpentine body
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), hide);
+    body.scale.set(0.9, 0.85, 1.7);
+    body.position.y = 1.7;
+    g.add(body);
+    for (let i = 0; i < 3; i++) {
+      const seg = new THREE.Mesh(new THREE.SphereGeometry(0.42 - i * 0.08, 10, 8), hide);
+      seg.position.set(0, 1.72 + i * 0.12, 0.7 + i * 0.34);
+      g.add(seg);
+    }
+    // head with swept horns
+    const head = new THREE.Group();
+    head.position.set(0, 2.15, 1.75);
+    g.add(head);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.4, 12, 10), hide);
+    skull.scale.set(0.95, 0.85, 1.25);
+    head.add(skull);
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.5), hideDark);
+    snout.position.set(0, -0.06, 0.42);
+    head.add(snout);
+    for (const s of [-1, 1]) {
+      const horn = new THREE.Mesh(cone(0.1, 0.8, 5), hideDark);
+      horn.position.set(s * 0.26, 0.22, -0.18);
+      horn.rotation.set(-0.9, 0, s * 0.4);
+      head.add(horn);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 7, 6), spark);
+      eye.position.set(s * 0.22, 0.08, 0.34);
+      head.add(eye);
+      const fang = new THREE.Mesh(cone(0.035, 0.16, 4), new THREE.MeshStandardMaterial({ color: 0xfff4e6, flatShading: true }));
+      fang.position.set(s * 0.13, -0.2, 0.56);
+      fang.rotation.x = Math.PI;
+      head.add(fang);
+    }
+    // wings on shoulder pivots
+    const makeWing = (s) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(s * 0.5, 1.95, 0.2);
+      g.add(pivot);
+      const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.5, 4), hideDark);
+      bone.rotation.z = s * Math.PI * 0.42;
+      bone.position.set(s * 0.62, 0.1, 0);
+      pivot.add(bone);
+      const wing = new THREE.BufferGeometry();
+      wing.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute(
+          [
+            0, 0, 0, s * 1.35, 0.35, -0.2, s * 1.0, -0.35, 0.15,
+            0, 0, 0, s * 1.0, -0.35, 0.15, s * 0.55, -0.55, 0.1,
+            0, 0, 0, s * 0.55, -0.55, 0.1, s * 0.2, -0.3, 0.05,
+          ],
+          3
+        )
+      );
+      wing.computeVertexNormals();
+      const membrane = new THREE.Mesh(
+        wing,
+        new THREE.MeshStandardMaterial({ color: 0x6a58a0, roughness: 0.6, side: THREE.DoubleSide, flatShading: true, transparent: true, opacity: 0.92 })
+      );
+      pivot.add(membrane);
+      const claw = new THREE.Mesh(cone(0.06, 0.24, 4), spark);
+      claw.position.set(s * 1.36, 0.4, -0.2);
+      claw.rotation.z = s * -0.5;
+      pivot.add(claw);
+      return pivot;
+    };
+    const wingL = makeWing(-1);
+    const wingR = makeWing(1);
+    // tail with lightning tip
+    const tail = new THREE.Group();
+    tail.position.set(0, 1.6, -1.0);
+    g.add(tail);
+    for (let i = 0; i < 4; i++) {
+      const seg = new THREE.Mesh(new THREE.ConeGeometry(0.2 - i * 0.035, 0.55, 5), hide);
+      seg.position.set(0, -i * 0.06, -i * 0.42);
+      seg.rotation.x = Math.PI / 2;
+      tail.add(seg);
+    }
+    const tailTip = new THREE.Mesh(cone(0.11, 0.5, 4), spark);
+    tailTip.position.set(0, 0, -1.75);
+    tailTip.rotation.x = -Math.PI / 2;
+    tail.add(tailTip);
+    // lightning crest
+    for (let i = 0; i < 3; i++) {
+      const crest = new THREE.Mesh(cone(0.07, 0.3, 4), spark);
+      crest.position.set(0, 2.25 - i * 0.05, 0.5 - i * 0.4);
+      crest.rotation.x = -0.3;
+      g.add(crest);
+    }
+    const aura = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.05, 6, 30), new THREE.MeshBasicMaterial({ color: 0xb08cff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    aura.rotation.x = Math.PI / 2;
+    aura.position.y = 0.4;
+    g.add(aura);
+    g.userData.parts = { wingL, wingR, tail, head, aura };
+  } else if (kind === 'frost-lich') {
+    const robe = new THREE.MeshStandardMaterial({ color: 0x24406a, roughness: 0.75, metalness: 0.1, flatShading: true });
+    const robeDark = new THREE.MeshStandardMaterial({ color: 0x142238, roughness: 0.85, flatShading: true });
+    const ice = new THREE.MeshStandardMaterial({ color: 0x9fe4ff, emissive: 0x2f9ad0, emissiveIntensity: 1.4, roughness: 0.2, metalness: 0.3, toneMapped: false });
+
+    // long robe with a ragged hem
+    const robeMesh = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.7, 9), robe);
+    robeMesh.position.y = 0.85;
+    g.add(robeMesh);
+    const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 1.05, 0.16, 9), robeDark);
+    hem.position.y = 0.08;
+    g.add(hem);
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.12, 0.16), ice);
+    sash.position.set(0, 1.2, 0.42);
+    g.add(sash);
+    // shoulders and hood
+    const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8), robeDark);
+    shoulders.scale.set(1.35, 0.5, 0.9);
+    shoulders.position.y = 1.55;
+    g.add(shoulders);
+    const hood = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.7, 8), robe);
+    hood.position.y = 2.0;
+    g.add(hood);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 9), new THREE.MeshStandardMaterial({ color: 0xf0fbff, roughness: 0.35, flatShading: true }));
+    face.position.set(0, 1.93, 0.16);
+    g.add(face);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.14), new THREE.MeshStandardMaterial({ color: 0xc8e8f4, flatShading: true }));
+    jaw.position.set(0, 1.79, 0.24);
+    g.add(jaw);
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 7, 6), ice);
+      eye.position.set(s * 0.09, 1.95, 0.33);
+      g.add(eye);
+      const brow = new THREE.Mesh(cone(0.035, 0.22, 4), ice);
+      brow.position.set(s * 0.3, 2.3, 0);
+      brow.rotation.z = s * 0.5;
+      g.add(brow);
+      // sleeve arms
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.5, 4, 6), robe);
+      arm.position.set(s * 0.42, 1.28, 0.05);
+      arm.rotation.z = s * 0.3;
+      g.add(arm);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.1, 7, 6), new THREE.MeshStandardMaterial({ color: 0xdff4ff, flatShading: true }));
+      hand.position.set(s * 0.5, 0.98, 0.16);
+      g.add(hand);
+    }
+    // staff on a pivot: raises for casts, slams for novas
+    const staffArm = new THREE.Group();
+    staffArm.position.set(0.52, 1.5, 0.1);
+    g.add(staffArm);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.1, 6), robeDark);
+    shaft.position.set(0.12, -0.5, 0.1);
+    shaft.rotation.z = -0.14;
+    staffArm.add(shaft);
+    const crown = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), ice);
+    crown.position.set(0.28, 0.6, 0.12);
+    staffArm.add(crown);
+    const crownCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+    crownCore.position.set(0.28, 0.6, 0.12);
+    staffArm.add(crownCore);
+    // orbiting ice shards
+    const shards = [];
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), ice);
+      shard.position.set(Math.cos(a) * 1.05, 1.4 + Math.sin(i * 2) * 0.35, Math.sin(a) * 1.05);
+      g.add(shard);
+      shards.push(shard);
+    }
+    const aura = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.05, 6, 32), new THREE.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    aura.rotation.x = Math.PI / 2;
+    aura.position.y = 0.1;
+    g.add(aura);
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(1.6, 24), new THREE.MeshBasicMaterial({ color: 0x4fb6d8, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = 0.05;
+    g.add(pool);
+    g.userData.parts = { staffArm, crown, crownCore, shards, aura, pool };
   } else {
     // magma golem
     const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 1), rock);
     core.position.y = 1.5;
     g.add(core);
-    // the camera looks down from behind the hero, so the molten core has to sit
-    // high and forward to stay visible: read the glow from above as well
     const heart = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), glowMat);
     heart.position.set(0, 1.95, 0.7);
     g.add(heart);
@@ -591,31 +961,42 @@ export function buildBoss(kind) {
       g.add(shard);
       shards.push(shard);
     }
-    for (const s of [-1, 1]) {
+    // both arms on pivots so they can rise and crash down
+    const makeArm = (s) => {
+      const arm = new THREE.Group();
+      arm.position.set(s * 1.3, 1.62, 0.05);
+      g.add(arm);
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.75, 6), rock);
+      upper.position.set(0, -0.3, 0.06);
+      arm.add(upper);
       const fist = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.68, 0.78), rock);
-      fist.position.set(s * 1.3, 0.95, 0.22);
-      g.add(fist);
+      fist.position.set(0, -0.7, 0.2);
+      arm.add(fist);
       const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), glowMat);
-      knuckle.position.set(s * 1.3, 1.2, 0.58);
-      g.add(knuckle);
+      knuckle.position.set(0, -0.45, 0.56);
+      arm.add(knuckle);
+      const armCrack = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 0.05), new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false }));
+      armCrack.position.set(0, -0.5, 0.62);
+      armCrack.rotation.z = s * 0.3;
+      arm.add(armCrack);
+      return arm;
+    };
+    const armL = makeArm(-1);
+    const armR = makeArm(1);
+    for (const s of [-1, 1]) {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), glowMat);
       eye.position.set(s * 0.34, 2.1, 0.8);
       g.add(eye);
-      const armCrack = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 0.05), new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false }));
-      armCrack.position.set(s * 1.3, 1.0, 0.6);
-      armCrack.rotation.z = s * 0.3;
-      g.add(armCrack);
     }
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.07, 6, 32), new THREE.MeshBasicMaterial({ color: 0xff6a1e, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.12;
     g.add(ring);
-    // ground glow pool
     const pool = new THREE.Mesh(new THREE.CircleGeometry(1.9, 24), new THREE.MeshBasicMaterial({ color: 0xff5a12, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     pool.rotation.x = -Math.PI / 2;
     pool.position.y = 0.06;
     g.add(pool);
-    g.userData.parts = { shards, heart, ring, pool };
+    g.userData.parts = { shards, heart, ring, pool, armL, armR };
   }
   return g;
 }
@@ -623,17 +1004,49 @@ export function buildBoss(kind) {
 /* ---------------------------------------------------------------- table -- */
 
 export const ENEMY_TYPES = {
-  slime: { name: '슬라임', geo: slimeGeo, hp: 18, speed: 1.5, dmg: 7, xp: 1, gold: 1, radius: 0.42, cap: 54, y: 0.0 },
-  goblin: { name: '고블린', geo: goblinGeo, hp: 30, speed: 2.2, dmg: 9, xp: 2, gold: 2, radius: 0.38, cap: 46, y: 0.0 },
-  bat: { name: '박쥐', geo: batGeo, hp: 16, speed: 3.1, dmg: 6, xp: 1, gold: 1, radius: 0.3, cap: 38, y: 1.1, fly: true },
-  skeleton: { name: '해골 병사', geo: skeletonGeo, hp: 46, speed: 1.9, dmg: 11, xp: 3, gold: 3, radius: 0.36, cap: 34, y: 0.0 },
-  golem: { name: '엘리트 골렘', geo: golemGeo, hp: 190, speed: 1.15, dmg: 17, xp: 9, gold: 9, radius: 0.62, cap: 14, y: 0.0, elite: true },
+  slime: { name: '슬라임', geo: slimeGeo, hp: 18, speed: 1.5, dmg: 7, xp: 1, gold: 1, radius: 0.42, cap: 70, y: 0.0 },
+  goblin: { name: '고블린', geo: goblinGeo, hp: 30, speed: 2.2, dmg: 9, xp: 2, gold: 2, radius: 0.38, cap: 64, y: 0.0 },
+  bat: { name: '박쥐', geo: batGeo, hp: 16, speed: 3.1, dmg: 6, xp: 1, gold: 1, radius: 0.3, cap: 56, y: 1.1, fly: true },
+  skeleton: { name: '해골 병사', geo: skeletonGeo, hp: 46, speed: 1.9, dmg: 11, xp: 3, gold: 3, radius: 0.36, cap: 56, y: 0.0 },
+  imp: {
+    name: '화염 임프',
+    geo: impGeo,
+    hp: 30,
+    speed: 2.5,
+    dmg: 8,
+    xp: 2,
+    gold: 2,
+    radius: 0.3,
+    cap: 40,
+    y: 0.0,
+    ranged: { range: 5.4, cd: 1.9, speed: 7.2, dmg: 9, color: 0xff8a3c, r: 0.2 },
+  },
+  orc: { name: '오크 광전사', geo: orcGeo, hp: 82, speed: 2.35, dmg: 14, xp: 4, gold: 4, radius: 0.44, cap: 44, y: 0.0 },
+  wisp: {
+    name: '서리 정령',
+    geo: wispGeo,
+    hp: 34,
+    speed: 1.7,
+    dmg: 9,
+    xp: 3,
+    gold: 3,
+    radius: 0.3,
+    cap: 40,
+    y: 0.8,
+    fly: true,
+    ranged: { range: 5.8, cd: 2.3, speed: 6.4, dmg: 11, color: 0x8fe6ff, r: 0.22 },
+  },
+  gargoyle: { name: '가고일', geo: gargoyleGeo, hp: 70, speed: 2.9, dmg: 13, xp: 4, gold: 4, radius: 0.38, cap: 40, y: 1.0, fly: true },
+  knight: { name: '갑옷 기사', geo: knightGeo, hp: 160, speed: 1.6, dmg: 18, xp: 7, gold: 7, radius: 0.5, cap: 32, y: 0.0, armor: 0.25 },
+  golem: { name: '엘리트 골렘', geo: golemGeo, hp: 190, speed: 1.15, dmg: 17, xp: 9, gold: 9, radius: 0.62, cap: 22, y: 0.0, elite: true },
 };
 
 export const BOSSES = {
-  'goblin-king': { name: '고블린 대왕', hpMul: 9, dmg: 18, radius: 1.15, xp: 60, gold: 60, height: 2.6 },
-  'bone-knight': { name: '해골 기사', hpMul: 13, dmg: 22, radius: 1.2, xp: 90, gold: 90, height: 2.8 },
-  'magma-golem': { name: '용암 골렘', hpMul: 18, dmg: 26, radius: 1.5, xp: 140, gold: 140, height: 3.0 },
+  'goblin-king': { name: '고블린 대왕', hpMul: 9, dmg: 18, radius: 1.15, xp: 60, gold: 60, height: 2.6, flyH: 0 },
+  'bone-knight': { name: '해골 기사', hpMul: 13, dmg: 22, radius: 1.2, xp: 90, gold: 90, height: 2.8, flyH: 0 },
+  'magma-golem': { name: '용암 골렘', hpMul: 18, dmg: 26, radius: 1.5, xp: 140, gold: 140, height: 3.0, flyH: 0 },
+  'storm-wyvern': { name: '폭풍 와이번', hpMul: 16, dmg: 24, radius: 1.3, xp: 130, gold: 130, height: 2.6, flyH: 0.85, fly: true },
+  'frost-lich': { name: '서리 리치', hpMul: 20, dmg: 28, radius: 1.25, xp: 170, gold: 170, height: 2.7, flyH: 0.35, fly: true },
 };
 
 /* ------------------------------------------------------------ materials -- */
@@ -686,6 +1099,50 @@ export function enemyMaterial(type = 'slime') {
         shininess: 55,
         specular: 0xffffff,
         emissive: 0x0a0c14,
+      });
+      break;
+    case 'imp':
+      mat = new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        shininess: 42,
+        specular: 0xffb090,
+        emissive: 0x3a0a06,
+        flatShading: true,
+      });
+      break;
+    case 'orc':
+      mat = new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        shininess: 18,
+        specular: 0x6a6a4a,
+        emissive: 0x0a0e08,
+      });
+      break;
+    case 'wisp':
+      mat = new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        shininess: 120,
+        specular: 0xffffff,
+        emissive: 0x2a6a90,
+        transparent: true,
+        opacity: 0.9,
+      });
+      break;
+    case 'gargoyle':
+      mat = new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        flatShading: true,
+        shininess: 12,
+        specular: 0x3a3654,
+        emissive: 0x0c0a18,
+      });
+      break;
+    case 'knight':
+      mat = new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        shininess: 90,
+        specular: 0xdfe6f6,
+        emissive: 0x14161e,
       });
       break;
     default:

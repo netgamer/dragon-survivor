@@ -506,6 +506,102 @@ body.in-battle #app {
   color: #fff;
 }
 
+/* ---------------------------------------------------------- stage ladder */
+
+.stage-panel {
+  margin-top: 12px;
+  padding: 10px 10px 9px;
+}
+
+.stage-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 1px 1px 3px;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.stage-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.stage {
+  flex: 0 0 auto;
+  width: 55px;
+  padding: 6px 4px 5px;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  border: 0;
+  border-radius: 11px;
+  background: rgba(20, 13, 40, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: #cfc6f0;
+  cursor: pointer;
+  scroll-snap-align: center;
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.stage:active {
+  transform: scale(0.96);
+}
+
+.stage-no {
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+  color: #fff;
+}
+
+.stage-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 7.5px;
+  font-weight: 800;
+  color: #9f95c8;
+}
+
+.stage-boss {
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffb4d8;
+}
+
+.stage.is-on {
+  background: linear-gradient(160deg, rgba(255, 90, 60, 0.6), rgba(139, 92, 255, 0.6));
+  box-shadow: inset 0 0 0 1px rgba(255, 225, 245, 0.6), 0 6px 16px rgba(255, 60, 120, 0.32);
+}
+
+.stage.is-on .stage-name {
+  color: #ffe9ff;
+}
+
+.stage.is-done .stage-no {
+  color: #a9ffd0;
+}
+
+.stage.is-done .stage-boss {
+  color: #7dffb4;
+}
+
+.stage.is-locked {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.stage-desc {
+  margin: 4px 2px 0;
+  font-size: 9.5px;
+  line-height: 1.4;
+  font-weight: 700;
+  color: #9a90c4;
+}
+
 .cta {
   position: relative;
   display: block;
@@ -1723,6 +1819,36 @@ body.in-battle #app {
   background: rgba(10, 5, 22, 0.7);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   cursor: pointer;
+}
+
+.bossgroup {
+  position: absolute;
+  left: calc(24px + var(--safe-l));
+  right: calc(24px + var(--safe-r));
+  top: calc(80px + var(--safe-t) + var(--capsule-top));
+  display: grid;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.bossgroup[hidden] {
+  display: none;
+}
+
+.bossgroup .bossbar {
+  position: relative;
+  left: auto;
+  right: auto;
+  top: auto;
+}
+
+.bossgroup.multi .bossbar span {
+  margin-bottom: 1px;
+  font-size: 9px;
+}
+
+.bossgroup.multi .bossbar-track {
+  height: 6px;
 }
 
 .bossbar {

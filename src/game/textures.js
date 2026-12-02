@@ -79,8 +79,6 @@ export function groundTextures(aniso = 4) {
    */
   const N = 7;
   const cell = S / N;
-  // shared jittered corners: neighbouring stones always meet, and the edge
-  // columns wrap onto each other so the tile has no seam
   // one jitter per lattice corner, reused through the modulo so the tile wraps
   const jitterX = [];
   const jitterY = [];
@@ -98,21 +96,72 @@ export function groundTextures(aniso = 4) {
     return [i * cell + jitterX[ci][cj], j * cell + jitterY[ci][cj]];
   };
 
-  const drawStone = (quad, toneIdx) => {
+  /* Every stone is rolled once into a record. Both wrapped copies are painted
+   * from the same record, so grain, cracks and bevels match across the tile
+   * edge — otherwise the seam shows as a line of mismatched detail. */
+  const stones = [];
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const quad = [corners(i, j), corners(i + 1, j), corners(i + 1, j + 1), corners(i, j + 1)];
+      const roll = Math.random();
+      const tone = roll < 0.04 ? 3 : roll < 0.14 ? 2 : roll < 0.24 ? 4 : 0;
+      const warm = tone === 3;
+      const teal = tone === 2;
+      const darkt = tone === 4;
+      let r0 = rnd(42, 50), g0 = rnd(39, 47), b0 = rnd(70, 82);
+      if (warm) { r0 = rnd(58, 66); g0 = rnd(52, 60); b0 = rnd(58, 66); }
+      if (teal) { r0 = rnd(35, 41); g0 = rnd(53, 60); b0 = rnd(74, 84); }
+      if (darkt) { r0 = rnd(32, 37); g0 = rnd(29, 34); b0 = rnd(52, 60); }
+      const lift = rnd(10, 18);
+      const gx0 = Math.min(quad[0][0], quad[1][0], quad[2][0], quad[3][0]);
+      const gy0 = Math.min(quad[0][1], quad[1][1], quad[2][1], quad[3][1]);
+      const gx1 = Math.max(quad[0][0], quad[1][0], quad[2][0], quad[3][0]);
+      const gy1 = Math.max(quad[0][1], quad[1][1], quad[2][1], quad[3][1]);
+      const area = Math.abs((gx1 - gx0) * (gy1 - gy0));
+      const grain = [];
+      const grainCount = 18 + Math.floor(area / 700);
+      for (let k = 0; k < grainCount; k++) {
+        grain.push({
+          x: gx0 + Math.random() * (gx1 - gx0),
+          y: gy0 + Math.random() * (gy1 - gy0),
+          r: 0.5 + Math.random() * 1.8,
+          a: 0.02 + Math.random() * 0.06,
+          lit: Math.random() > 0.5,
+        });
+      }
+      let hollow = null;
+      if (Math.random() > 0.6) {
+        hollow = {
+          x: gx0 + 10 + Math.random() * Math.max(1, gx1 - gx0 - 20),
+          y: gy0 + 10 + Math.random() * Math.max(1, gy1 - gy0 - 20),
+          r: 8 + Math.random() * 18,
+        };
+      }
+      let crack = null;
+      if (Math.random() > 0.68) {
+        let px = gx0 + 6 + Math.random() * Math.max(1, gx1 - gx0 - 12);
+        let py = gy0 + 6;
+        let ang = Math.PI / 2 + (Math.random() - 0.5) * 0.6;
+        crack = [[px, py]];
+        for (let k = 0; k < 3; k++) {
+          ang += (Math.random() - 0.5) * 1.0;
+          px = Math.min(gx1 - 5, Math.max(gx0 + 5, px + Math.cos(ang) * (6 + Math.random() * 14)));
+          py = Math.min(gy1 - 5, Math.max(gy0 + 5, py + Math.sin(ang) * (6 + Math.random() * 14)));
+          crack.push([px, py]);
+        }
+      }
+      stones.push({ quad, r0, g0, b0, lift, grain, hollow, crack, bevel: rnd(0.1, 0.18) });
+    }
+  }
+
+  const drawStone = (st, dx, dy) => {
+    const quad = st.quad.map(([px, py]) => [px + dx, py + dy]);
     const [a, b, c2, d] = quad;
-    // slate palette, low contrast so the horde stays the brightest thing
-    const warm = toneIdx === 3;
-    const teal = toneIdx === 2;
-    const dark = toneIdx === 4;
-    let r0 = rnd(42, 50), g0 = rnd(39, 47), b0 = rnd(70, 82);
-    if (warm) { r0 = rnd(58, 66); g0 = rnd(52, 60); b0 = rnd(58, 66); }
-    if (teal) { r0 = rnd(35, 41); g0 = rnd(53, 60); b0 = rnd(74, 84); }
-    if (dark) { r0 = rnd(32, 37); g0 = rnd(29, 34); b0 = rnd(52, 60); }
-    const lift = rnd(10, 18);
     const gx0 = Math.min(a[0], b[0], c2[0], d[0]);
     const gy0 = Math.min(a[1], b[1], c2[1], d[1]);
     const gx1 = Math.max(a[0], b[0], c2[0], d[0]);
     const gy1 = Math.max(a[1], b[1], c2[1], d[1]);
+    const { r0, g0, b0, lift } = st;
     const grad = x.createLinearGradient(gx0, gy0, gx1, gy1);
     grad.addColorStop(0, `rgb(${Math.round(r0 + lift)},${Math.round(g0 + lift)},${Math.round(b0 + lift * 1.1)})`);
     grad.addColorStop(0.6, `rgb(${Math.round(r0)},${Math.round(g0)},${Math.round(b0)})`);
@@ -136,7 +185,7 @@ export function groundTextures(aniso = 4) {
     x.lineJoin = 'round';
     path();
     x.stroke();
-    x.strokeStyle = `rgba(206,200,255,${rnd(0.1, 0.18)})`;
+    x.strokeStyle = `rgba(206,200,255,${st.bevel})`;
     x.lineWidth = 1.6;
     x.beginPath();
     x.moveTo(d[0], d[1]);
@@ -151,69 +200,52 @@ export function groundTextures(aniso = 4) {
     x.lineTo(d[0], d[1]);
     x.stroke();
 
-    // grain inside the stone
-    const area = Math.abs((gx1 - gx0) * (gy1 - gy0));
-    const grain = 18 + Math.floor(area / 700);
-    for (let i = 0; i < grain; i++) {
-      const px = gx0 + Math.random() * (gx1 - gx0);
-      const py = gy0 + Math.random() * (gy1 - gy0);
-      const rr = 0.5 + Math.random() * 1.8;
-      const al = 0.02 + Math.random() * 0.06;
-      x.fillStyle = Math.random() > 0.5 ? `rgba(200,192,255,${al})` : `rgba(4,2,12,${al})`;
+    // grain inside the stone (same pattern on every wrapped copy)
+    for (const q of st.grain) {
+      x.fillStyle = q.lit ? `rgba(200,192,255,${q.a})` : `rgba(4,2,12,${q.a})`;
       x.beginPath();
-      x.arc(px, py, rr, 0, TAU);
+      x.arc(q.x + dx, q.y + dy, q.r, 0, TAU);
       x.fill();
     }
 
     // a worn hollow
-    if (Math.random() > 0.6) {
-      const px = gx0 + 10 + Math.random() * Math.max(1, gx1 - gx0 - 20);
-      const py = gy0 + 10 + Math.random() * Math.max(1, gy1 - gy0 - 20);
-      const rr = 8 + Math.random() * 18;
-      const g = x.createRadialGradient(px, py, 0, px, py, rr);
+    if (st.hollow) {
+      const h = st.hollow;
+      const g = x.createRadialGradient(h.x + dx, h.y + dy, 0, h.x + dx, h.y + dy, h.r);
       g.addColorStop(0, 'rgba(4,2,12,0.22)');
       g.addColorStop(1, 'rgba(4,2,12,0)');
       x.fillStyle = g;
       x.beginPath();
-      x.arc(px, py, rr, 0, TAU);
+      x.arc(h.x + dx, h.y + dy, h.r, 0, TAU);
       x.fill();
     }
 
     // hairline crack
-    if (Math.random() > 0.68) {
-      let px = gx0 + 6 + Math.random() * Math.max(1, gx1 - gx0 - 12);
-      let py = gy0 + 6;
-      let ang = Math.PI / 2 + (Math.random() - 0.5) * 0.6;
+    if (st.crack) {
       x.strokeStyle = 'rgba(3,2,9,0.5)';
       x.lineWidth = 1.4;
       x.beginPath();
-      x.moveTo(px, py);
-      for (let k = 0; k < 3; k++) {
-        ang += (Math.random() - 0.5) * 1.0;
-        px = Math.min(gx1 - 5, Math.max(gx0 + 5, px + Math.cos(ang) * (6 + Math.random() * 14)));
-        py = Math.min(gy1 - 5, Math.max(gy0 + 5, py + Math.sin(ang) * (6 + Math.random() * 14)));
-        x.lineTo(px, py);
-      }
+      st.crack.forEach(([px, py], k) => {
+        if (k === 0) x.moveTo(px + dx, py + dy);
+        else x.lineTo(px + dx, py + dy);
+      });
       x.stroke();
     }
   };
 
   const quads = [];
-  for (let i = 0; i < N; i++) {
-    for (let j = 0; j < N; j++) {
-      const quad = [corners(i, j), corners(i + 1, j), corners(i + 1, j + 1), corners(i, j + 1)];
-      const roll = Math.random();
-      const tone = roll < 0.04 ? 3 : roll < 0.14 ? 2 : roll < 0.24 ? 4 : 0;
-      // a plate that crosses the tile edge is painted again one tile over
-      for (const [dx, dy] of [[0, 0], [-S, 0], [0, -S], [-S, -S]]) {
-        const shifted = quad.map(([px, py]) => [px + dx, py + dy]);
-        const minX = Math.min(...shifted.map((p) => p[0]));
-        const maxX = Math.max(...shifted.map((p) => p[0]));
-        const minY = Math.min(...shifted.map((p) => p[1]));
-        const maxY = Math.max(...shifted.map((p) => p[1]));
+  for (const st of stones) {
+    // paint all nine wrapped placements: a plate that crosses any tile edge
+    // reappears exactly on the opposite edge, so the floor has no seam
+    for (const dx of [-S, 0, S]) {
+      for (const dy of [-S, 0, S]) {
+        const minX = Math.min(...st.quad.map((p) => p[0])) + dx;
+        const maxX = Math.max(...st.quad.map((p) => p[0])) + dx;
+        const minY = Math.min(...st.quad.map((p) => p[1])) + dy;
+        const maxY = Math.max(...st.quad.map((p) => p[1])) + dy;
         if (maxX < -4 || minX > S + 4 || maxY < -4 || minY > S + 4) continue;
-        drawStone(shifted, tone);
-        quads.push(shifted);
+        drawStone(st, dx, dy);
+        quads.push(st.quad.map(([px, py]) => [px + dx, py + dy]));
       }
     }
   }
@@ -267,16 +299,19 @@ export function groundTextures(aniso = 4) {
     });
   }
 
-  // --- fine grit across the whole floor
+  // --- fine grit across the whole floor (wrapped so edge dots are not cut)
   for (let i = 0; i < 2600; i++) {
     const px = Math.random() * S;
     const py = Math.random() * S;
     const rr = 0.4 + Math.random() * 1.1;
     const a = 0.015 + Math.random() * 0.045;
-    x.fillStyle = Math.random() > 0.5 ? `rgba(210,200,255,${a})` : `rgba(3,2,10,${a})`;
-    x.beginPath();
-    x.arc(px, py, rr, 0, TAU);
-    x.fill();
+    const style = Math.random() > 0.5 ? `rgba(210,200,255,${a})` : `rgba(3,2,10,${a})`;
+    wrapped(S, px, py, 2, (qx, qy) => {
+      x.fillStyle = style;
+      x.beginPath();
+      x.arc(qx, qy, rr, 0, TAU);
+      x.fill();
+    });
   }
 
   const tex = toTexture(c, aniso);
@@ -339,7 +374,10 @@ function normalFromQuads(quads, size = 512, strength = 4.2) {
   } catch (_) {
     /* filter unsupported: leave the height map sharp */
   }
-  bx.drawImage(hc, 0, 0);
+  // draw the height map tiled so the blur samples the wrapped neighbours too
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) bx.drawImage(hc, dx * size, dy * size);
+  }
 
   const data = bx.getImageData(0, 0, size, size).data;
   const out = new Uint8Array(size * size * 4);
