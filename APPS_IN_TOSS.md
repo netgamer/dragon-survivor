@@ -6,7 +6,7 @@
 |---|---|
 | 앱인토스 콘솔 로그인 | ✅ 완료 (netgamer@naver.com + 토스 앱 2차 인증) |
 | 앱 생성 | ✅ 드래곤 서바이버 / `dragon-survivor` / 게임 > 액션·아케이드 > 슈팅·액션 |
-| `.ait` 업로드 | ✅ `20261202-1` (SDK 3.12.0, 테스트 ID 빌드) · `20261202-2` (SDK 3.12.0, 운영 광고 ID 적용) — 둘 다 **검토 필요**(초안) |
+| `.ait` 업로드 | ✅ `20261202-1` (테스트 ID) · `20261202-2` (운영 광고 ID) · `20261202-3` (비주얼 퀄리티 업그레이드, 2026-12-02 11:15) — 모두 **검토 필요**(초안) |
 | 앱 정보(기본) | ✅ 한국어·영어 이름, 부제, 상세 설명, 문의 메일, 출시 노트 |
 | 노출 정보 | ✅ 로고(라이트/다크), 썸네일, 스크린샷 5장, 키워드 3개 |
 | 게임 등급분류 | ⛔ **준호님 정보 필요** (아래 참고) |
@@ -29,10 +29,10 @@
 
 ## 테스트
 
-- 최신 테스트 버전: **`20261202-2`** (운영 광고 그룹 ID 적용본)
-- 스킴: `intoss-private://dragon-survivor?_deploymentId=01a2343f-d064-7e66-8400-a0b53839efeb&host=appsInTossHost`
-- QR 캡처: `projects/dragon-survivor/shots/toss-test-qr-20261202-2.png` (전체 모달),
-  `shots/toss-test-qr-20261202-2-crop.png` (QR 확대)
+- 최신 테스트 버전: **`20261202-3`** (비주얼 퀄리티 업그레이드 빌드, deploymentId `01a23483-3360-730c-9567-1a56c52cf09b`)
+- 스킴: `intoss-private://dragon-survivor?_deploymentId=01a23483-3360-730c-9567-1a56c52cf09b&host=appsInTossHost`
+- QR 캡처: `projects/dragon-survivor/shots/toss-test-qr-20261202-3.png` (20261202-3 모달)
+- 이전 버전 QR: `shots/toss-test-qr-20261202-2.png`(전체 모달), `shots/toss-test-qr-20261202-2-crop.png`(확대)
 - "테스트 푸시 보내기"는 멤버 이준호가 선택된 상태로 대기 (전송하지 않음)
 - 이전 버전 `20261202-1`: 스킴 `…_deploymentId=01a230d9-b503-7492-bc5f-6fe8790c1e55…`,
   QR `browser/toss-test-qr-2026-12-02-085020.png`
