@@ -290,7 +290,7 @@ export function getStageConfig(level) {
   const stage = {
     n,
     level: n,
-    name: STAGE_NAMES[n - 1] || `${theme.ko} Lv.${n}`,
+    name: STAGE_NAMES[n - 1] || `${theme.ko} ${Math.floor((n - 1) / 5) + 1}장`,
     theme,
     duration,
     waveCount: 5 + Math.floor(n / 2),
