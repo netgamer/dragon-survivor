@@ -19,6 +19,7 @@ import { mountAura, stopAuras, auraSeed, auraStats } from './dragon-aura.js';
 import { computeStats, partBonuses, ELEMENTS, RARITY_LABEL } from './game/stats.js';
 import { Arena } from './game/arena.js';
 import { ads } from './toss/ads.js';
+import { initSafeArea } from './toss/safe-area.js';
 
 const PARTS_BASE = import.meta.env.BASE_URL;
 const $ = (s) => document.querySelector(s);
@@ -1089,6 +1090,10 @@ updateHatchCue();
 
 /* --------------------------------------------------------------- toss -- */
 
+// Reserve the Toss status bar + native capsule strip so the HP/XP bars and
+// level badge never sit under the `⋯ / ✕` buttons.
+initSafeArea();
+
 // Rewarded ads (In-App Ad 2.0 ver2). Outside the Toss app `supported` stays
 // false, the ad buttons stay hidden, and nothing else changes.
 ads
@@ -1194,6 +1199,13 @@ window.__dragonSurvivor = {
   pickLevelUp,
   // deterministic hooks for the automated run
   dev: {
+    // simulate the Toss capsule frame in a plain browser (screenshots/tests)
+    setTossFrame: (on) => {
+      const root = document.documentElement;
+      root.classList.toggle('in-toss', !!on);
+      root.style.setProperty('--capsule-top', on ? '52px' : '0px');
+      return true;
+    },
     setTimeScale: (v) => {
       if (arena) arena.timeScale = v;
     },

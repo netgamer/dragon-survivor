@@ -81,7 +81,18 @@ async function attempt(fn, ctxOpts, seed) {
   return { crashed, error, errors, env };
 }
 
+// Optional chunking for CI: TEST_PHASE_START/END (1-based) run a subset of the
+// phases in separate invocations without changing what each one asserts.
+const PHASE_START = Number(process.env.TEST_PHASE_START || 1);
+const PHASE_END = Number(process.env.TEST_PHASE_END || 99);
+let phaseIndex = 0;
+
 async function phase(name, ctxOpts, fn, seed) {
+  phaseIndex++;
+  if (phaseIndex < PHASE_START || phaseIndex > PHASE_END) {
+    console.log(`\n--- ${name} (skipped: outside phase chunk) ---`);
+    return;
+  }
   console.log(`\n=== ${name} ===`);
   for (let i = 1; i <= 2; i++) {
     const before = failures.length;

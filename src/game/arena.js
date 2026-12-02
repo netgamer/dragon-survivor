@@ -7,7 +7,19 @@
  */
 import * as THREE from 'three';
 import { buildDragon3D, radialTexture } from '../dragon3d.js';
-import { ENEMY_TYPES, BOSSES, buildBoss, enemyMaterial, enemyGeometry } from './enemies3d.js';
+import {
+  ENEMY_TYPES,
+  BOSSES,
+  buildBoss,
+  enemyMaterial,
+  enemyGeometry,
+  slimeCore,
+  slimeFace,
+  disposeEnemyAssets,
+} from './enemies3d.js';
+import { buildTerrain } from './terrain.js';
+import { SpriteField, RingField } from './vfx.js';
+import { flareTexture, softDotTexture } from './textures.js';
 import { computeStats, ELEMENTS } from './stats.js';
 import { rollCards, xpForLevel, UPGRADE_BY_ID } from './upgrades.js';
 
@@ -48,123 +60,6 @@ const BASIC = {
   white: { speed: 19, radius: 0.26, color: 0xffe6c2, pierce: 0, dmg: 0.9, push: 2.2 },
   spotted: { speed: 16, radius: 0.3, color: 0x9ff5dc, pierce: 0, dmg: 0.9, bounces: 3 },
 };
-
-function groundTexture(aniso = 4) {
-  const s = 512;
-  const c = document.createElement('canvas');
-  c.width = c.height = s;
-  const x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, s, s);
-  g.addColorStop(0, '#232043');
-  g.addColorStop(0.5, '#2a2650');
-  g.addColorStop(1, '#211d3e');
-  x.fillStyle = g;
-  x.fillRect(0, 0, s, s);
-
-  // flagstone grid, like the tiled street in 탕탕특공대: it gives the overhead
-  // camera a sense of scale and makes movement readable at the small unit size
-  const cells = 8;
-  const step = s / cells;
-  x.strokeStyle = 'rgba(150,140,215,0.16)';
-  x.lineWidth = 2;
-  for (let i = 0; i <= cells; i++) {
-    x.beginPath();
-    x.moveTo(i * step, 0);
-    x.lineTo(i * step, s);
-    x.stroke();
-    x.beginPath();
-    x.moveTo(0, i * step);
-    x.lineTo(s, i * step);
-    x.stroke();
-  }
-
-  // draw at the 3x3 wrapped offsets so nothing is clipped at a tile edge
-  const wrap = (fx, fy, draw) => {
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        const px = fx + dx * s;
-        const py = fy + dy * s;
-        if (px < -120 || px > s + 120 || py < -120 || py > s + 120) continue;
-        draw(px, py);
-      }
-    }
-  };
-
-  // soft moss / mana patches
-  for (let i = 0; i < 46; i++) {
-    const r = 18 + Math.random() * 46;
-    const px = Math.random() * s;
-    const py = Math.random() * s;
-    const tint = Math.random() > 0.45 ? '70,110,80' : '80,66,150';
-    wrap(px, py, (qx, qy) => {
-      const rad = x.createRadialGradient(qx, qy, 0, qx, qy, r);
-      rad.addColorStop(0, `rgba(${tint},0.055)`);
-      rad.addColorStop(1, `rgba(${tint},0)`);
-      x.fillStyle = rad;
-      x.beginPath();
-      x.arc(qx, qy, r, 0, TAU);
-      x.fill();
-    });
-  }
-
-  // small flagstones
-  for (let i = 0; i < 40; i++) {
-    const w = 10 + Math.random() * 22;
-    const h = 7 + Math.random() * 16;
-    const px = Math.random() * s;
-    const py = Math.random() * s;
-    const rot = Math.random() * 0.8;
-    const alpha = 0.12 + Math.random() * 0.14;
-    wrap(px, py, (qx, qy) => {
-      x.save();
-      x.translate(qx, qy);
-      x.rotate(rot);
-      x.fillStyle = `rgba(46,42,72,${alpha})`;
-      x.beginPath();
-      x.roundRect(-w / 2, -h / 2, w, h, 3);
-      x.fill();
-      x.strokeStyle = 'rgba(130,120,190,0.07)';
-      x.lineWidth = 1;
-      x.stroke();
-      x.restore();
-    });
-  }
-
-  // pebbles + grass blades
-  for (let i = 0; i < 460; i++) {
-    const px = Math.random() * s;
-    const py = Math.random() * s;
-    const isDot = Math.random() > 0.55;
-    const rr = 0.8 + Math.random() * 1.6;
-    const a1 = 0.05 + Math.random() * 0.08;
-    const dx = (Math.random() - 0.5) * 5;
-    const dy = -3 - Math.random() * 6;
-    wrap(px, py, (qx, qy) => {
-      if (isDot) {
-        x.fillStyle = `rgba(160,150,215,${a1})`;
-        x.beginPath();
-        x.arc(qx, qy, rr, 0, TAU);
-        x.fill();
-      } else {
-        x.strokeStyle = `rgba(96,160,120,${a1 + 0.05})`;
-        x.lineWidth = 1;
-        x.beginPath();
-        x.moveTo(qx, qy);
-        x.lineTo(qx + dx, qy + dy);
-        x.stroke();
-      }
-    });
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(11, 11);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = aniso;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  return tex;
-}
 
 export class Arena {
   constructor(canvas, overlay, opts = {}) {
@@ -227,13 +122,11 @@ export class Arena {
     rim.position.set(-8, 10, -10);
     this.scene.add(rim);
 
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(150, 150),
-      new THREE.MeshLambertMaterial({ map: groundTexture(Math.min(8, this.renderer.capabilities.getMaxAnisotropy())) })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    this.scene.add(ground);
-    this.ground = ground;
+    // Procedural battlefield: flagstone floor + engraved sigils + ruins +
+    // ground mist. All decoration sits on the floor plane, never blocking the
+    // view of the horde.
+    this.terrain = buildTerrain({ renderer: this.renderer, scene: this.scene, rng: this.rng });
+    this.ground = this.terrain.floor;
 
     this.buildHero();
     this.buildPools();
@@ -326,15 +219,15 @@ export class Arena {
   }
 
   buildPools() {
-    // enemies: one instanced mesh per type
+    // enemies: one instanced mesh per type, each with its own surface material
+    // (jelly shell, wet hide, dry bone, volcanic rock)
     this.enemyMeshes = {};
-    this.enemyMat = enemyMaterial();
     for (const [type, def] of Object.entries(ENEMY_TYPES)) {
-      const mesh = new THREE.InstancedMesh(enemyGeometry(type), this.enemyMat, def.cap);
+      const mesh = new THREE.InstancedMesh(enemyGeometry(type), enemyMaterial(type), def.cap);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.count = 0;
-      // per-instance tint lets a hit flash white without touching vertex colours
+      // per-instance tint lets a hit flash bright without touching vertex colours
       const colors = new Float32Array(def.cap * 3).fill(1);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
       mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -342,11 +235,28 @@ export class Arena {
       this.enemyMeshes[type] = mesh;
     }
 
+    // glowing core inside the translucent slime shell (own draw call, opaque)
+    const core = slimeCore();
+    this.slimeCoreMesh = new THREE.InstancedMesh(core.geometry, core.material, ENEMY_TYPES.slime.cap);
+    this.slimeCoreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.slimeCoreMesh.frustumCulled = false;
+    this.slimeCoreMesh.count = 0;
+    this.scene.add(this.slimeCoreMesh);
+
+    // opaque face layer drawn after the jelly so eyes and highlight stay crisp
+    const face = slimeFace();
+    this.slimeFaceMesh = new THREE.InstancedMesh(face.geometry, face.material, ENEMY_TYPES.slime.cap);
+    this.slimeFaceMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.slimeFaceMesh.frustumCulled = false;
+    this.slimeFaceMesh.count = 0;
+    this.slimeFaceMesh.renderOrder = 5;
+    this.scene.add(this.slimeFaceMesh);
+
     // blob shadows for all enemies
     const shadowMat = new THREE.MeshBasicMaterial({
       color: 0x000000,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.24,
       depthWrite: false,
     });
     this.shadowMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 12), shadowMat, MAX_ENEMIES + 2);
@@ -355,8 +265,8 @@ export class Arena {
     this.shadowMesh.count = 0;
     this.scene.add(this.shadowMesh);
 
-    // projectiles
-    const projGeo = new THREE.IcosahedronGeometry(1, 0);
+    // projectiles: hot white core + additive halo around it
+    const projGeo = new THREE.IcosahedronGeometry(1, 1);
     const projMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -371,6 +281,26 @@ export class Arena {
     this.projMesh.count = 0;
     this.projMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(180 * 3).fill(1), 3);
     this.scene.add(this.projMesh);
+
+    // soft glow shell: same matrices, larger, dimmer — reads as a light bloom
+    // around each missile without a post-process pass
+    const glowMat = new THREE.MeshBasicMaterial({
+      map: softDotTexture(),
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+    });
+    this.projGlow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), glowMat, 180);
+    this.projGlow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.projGlow.frustumCulled = false;
+    this.projGlow.count = 0;
+    this.projGlow.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(180 * 3).fill(1), 3);
+    this.projGlow.renderOrder = 2;
+    this.scene.add(this.projGlow);
 
     // enemy bullets
     this.bulletMesh = new THREE.InstancedMesh(
@@ -392,7 +322,7 @@ export class Arena {
 
     // xp gems
     this.gemMesh = new THREE.InstancedMesh(
-      new THREE.OctahedronGeometry(1, 0),
+      new THREE.OctahedronGeometry(1, 1),
       new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
@@ -408,6 +338,32 @@ export class Arena {
     this.gemMesh.count = 0;
     this.gemMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(320 * 3).fill(1), 3);
     this.scene.add(this.gemMesh);
+
+    // light bloom around xp gems so pickups pop against the floor
+    this.gemGlow = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        map: softDotTexture(),
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.4,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      }),
+      320
+    );
+    this.gemGlow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.gemGlow.frustumCulled = false;
+    this.gemGlow.count = 0;
+    this.gemGlow.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(320 * 3).fill(1), 3);
+    this.gemGlow.renderOrder = 2;
+    this.scene.add(this.gemGlow);
+
+    // projectile trails + muzzle flashes + impact pops (instanced sprites)
+    this.trail = new SpriteField(this.scene, { count: 380, texture: softDotTexture(), size: 1 });
+    this.flare = new SpriteField(this.scene, { count: 90, texture: flareTexture(), size: 1 });
 
     // particles (sparks, hit bursts, pickups)
     const COUNT = 420;
@@ -449,27 +405,8 @@ export class Arena {
     }));
     this.particleCursor = 0;
 
-    // ground ring effects
-    this.rings = [];
-    const ringGeo = new THREE.RingGeometry(0.93, 1.0, 64);
-    for (let i = 0; i < 10; i++) {
-      const m = new THREE.Mesh(
-        ringGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0xffffff,
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          toneMapped: false,
-        })
-      );
-      m.rotation.x = -Math.PI / 2;
-      m.visible = false;
-      this.scene.add(m);
-      this.rings.push({ mesh: m, life: 0, max: 1, from: 1, to: 2 });
-    }
+    // ground ring effects: layered energy shockwaves
+    this.rings = new RingField(this.scene, { slots: 10 });
 
     // lightning arcs (chain lightning)
     this.boltGeo = new THREE.BufferGeometry();
@@ -581,6 +518,15 @@ export class Arena {
     this.vw = w;
     this.vh = h;
     this.odpr = dpr;
+    // screen vignette (cached here, painted every frame in renderOverlay)
+    const oc = this.octx;
+    if (oc) {
+      const vg = oc.createRadialGradient(w / 2, h * 0.46, Math.min(w, h) * 0.34, w / 2, h * 0.5, Math.max(w, h) * 0.74);
+      vg.addColorStop(0, 'rgba(4,2,12,0)');
+      vg.addColorStop(0.68, 'rgba(4,2,12,0.18)');
+      vg.addColorStop(1, 'rgba(3,1,10,0.72)');
+      this._vignette = vg;
+    }
     this.placeCamera();
   }
 
@@ -788,6 +734,8 @@ export class Arena {
     this.stop();
     window.removeEventListener('resize', this._boundResize);
     if (this.hero3d) this.hero3d.dispose();
+    this.terrain?.dispose();
+    this.rings?.dispose?.();
     this.scene?.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
       if (o.material) {
@@ -796,6 +744,9 @@ export class Arena {
       }
     });
     if (this.renderer) this.renderer.dispose();
+    // shared monster assets are cached at module level: release them together
+    // with the context that uploaded them
+    disposeEnemyAssets();
   }
 
   /* ------------------------------------------------------------- update -- */
@@ -968,6 +919,10 @@ export class Arena {
       });
     }
     this.attackPulse = 1;
+    const mx = this.hero.x + Math.sin(baseAngle) * 0.55;
+    const mz = this.hero.z + Math.cos(baseAngle) * 0.55;
+    this.flare.emit(mx, 1.1, mz, 0.55, cfg.color, 0.15, 1);
+    this.trail.emit(mx, 1.1, mz, 0.5, cfg.color, 0.18);
     this.sfx?.shoot?.(el);
   }
 
@@ -1108,10 +1063,20 @@ export class Arena {
     if (!e || e.dead) return;
     e.hp -= dmg;
     e.flash = 0.12;
+    e.flashEl = opts.element || this.stats.element;
     this.dmgDone += dmg;
     const crit = !!opts.crit || dmg > this.stats.atk * 1.6;
-    this.addDamageNumber(e.x, (e.fly ? 1.6 : 1.0) + (e.height || 0) * 0.5, e.z, Math.round(dmg), crit);
-    if (this.rng() < 0.5) this.spark(e.x, e.fly ? 1.6 : 1.0, e.z, opts.element, crit ? 6 : 3);
+    const hy = (e.fly ? 1.6 : 1.0) + (e.height || 0) * 0.5;
+    this.addDamageNumber(e.x, hy, e.z, Math.round(dmg), crit, e.flashEl);
+    if (this.rng() < 0.5) this.spark(e.x, hy, e.z, opts.element, crit ? 6 : 3);
+    // impact pop: a quick element-coloured flare on the struck body
+    const col = ELEMENTS[e.flashEl]?.color || '#ffffff';
+    if (crit) {
+      this.flare.emit(e.x, hy, e.z, 0.8, col, 0.3, 1);
+      this.flare.emit(e.x, hy, e.z, 0.5, 0xffffff, 0.16, 1);
+    } else if (this.rng() < 0.35) {
+      this.flare.emit(e.x, hy, e.z, 0.42, col, 0.18, 1);
+    }
     if (e.hp <= 0) this.killEnemy(e);
   }
 
@@ -1123,7 +1088,13 @@ export class Arena {
     const def = e.type ? ENEMY_TYPES[e.type] : BOSSES[e.kind];
     const goldGain = Math.round((def.gold || 0) * this.stats.goldMul);
     this.goldEarned += goldGain;
-    this.burst(e.x, e.z, e.boss ? 2.2 : 0.9, e.boss ? 0xff8a2e : 0xbba8ff, e.boss ? 40 : 8);
+    const deathColor = e.boss ? 0xff8a2e : e.elite ? 0x8fd0ff : 0xbba8ff;
+    this.burst(e.x, e.z, e.boss ? 2.4 : e.elite ? 1.4 : 0.9, deathColor, e.boss ? 46 : e.elite ? 16 : 8);
+    this.flare.emit(e.x, e.fly ? 1.5 : 0.9, e.z, e.boss ? 2.6 : 0.8, deathColor, e.boss ? 0.6 : 0.26, 1);
+    if (e.boss || e.elite) {
+      this.spawnRing(e.x, e.z, deathColor, e.boss ? 0.7 : 0.45, e.boss ? 6 : 2.2, 0.5);
+      this.trail.emit(e.x, 0.6, e.z, e.boss ? 3.4 : 1.4, deathColor, 0.5);
+    }
     // xp gems
     const xpVal = def.xp || 1;
     const drops = e.boss ? 8 : e.elite ? 2 : 1;
@@ -1328,22 +1299,78 @@ export class Arena {
     for (const [type, mesh] of Object.entries(this.enemyMeshes)) {
       const list = byType[type].slice(0, ENEMY_TYPES[type].cap);
       mesh.count = list.length;
+      if (type === 'slime') {
+        this.slimeCoreMesh.count = Math.min(list.length, this.slimeCoreMesh.instanceMatrix.count);
+        this.slimeFaceMesh.count = Math.min(list.length, this.slimeFaceMesh.instanceMatrix.count);
+      }
       list.forEach((e, i) => {
-        const hover = e.fly ? (0.9 + Math.sin(e.bob) * 0.12) * ENEMY_SCALE : 0;
-        dummy.position.set(e.x, hover + ENEMY_TYPES[type].y * 0, e.z);
-        dummy.rotation.set(0, Math.atan2(this.hero.x - e.x, this.hero.z - e.z), 0);
-        const sq = e.flash > 0 ? 1.12 : 1;
+        // --- pose: every family gets its own bounce so the horde never looks
+        // like a single rigid object sliding around
+        const b = e.bob;
+        let sy = 1;
+        let sxz = 1;
+        let lift = 0;
+        let roll = 0;
+        if (type === 'slime') {
+          const hop = Math.sin(b * 2);
+          sy = 1 + hop * 0.15;
+          sxz = 1 - hop * 0.11;
+          lift = Math.max(0, hop) * 0.06;
+        } else if (type === 'bat') {
+          const flap = Math.sin(b);
+          roll = flap * 0.3;
+          sy = 1 + Math.sin(b * 2) * 0.05;
+          lift = flap * 0.05;
+        } else if (type === 'goblin') {
+          const step = Math.sin(b);
+          sy = 1 + Math.abs(step) * 0.05;
+          lift = Math.abs(step) * 0.035;
+          roll = step * 0.07;
+        } else if (type === 'skeleton') {
+          const step = Math.sin(b);
+          sy = 1 + Math.abs(step) * 0.035;
+          lift = Math.abs(step) * 0.02;
+          roll = step * 0.05;
+        } else {
+          const sway = Math.sin(b * 0.5);
+          sy = 1 + sway * 0.03;
+          sxz = 1 - sway * 0.02;
+          roll = sway * 0.03;
+        }
+        const hover = e.fly ? (0.9 + Math.sin(b) * 0.12) * ENEMY_SCALE : 0;
+        dummy.position.set(e.x, hover + lift, e.z);
+        dummy.rotation.set(0, Math.atan2(this.hero.x - e.x, this.hero.z - e.z), roll);
+        const sq = e.flash > 0 ? 1.1 : 1;
         const s = e.scale * ENEMY_SCALE;
-        dummy.scale.set(s * sq, s / sq, s * sq);
+        dummy.scale.set(s * sq * sxz, (s / sq) * sy, s * sq * sxz);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
-        const c = e.flash > 0 ? 2.4 : 1;
-        mesh.instanceColor.setXYZ(i, c, c, c);
+
+        // hit flash: white-hot core tinted by the element that struck it
+        if (e.flash > 0) {
+          const f = Math.min(1, e.flash / 0.12);
+          const t = tintFor(e.flashEl);
+          mesh.instanceColor.setXYZ(i, 1 + (t.r * 2.6 - 1) * f, 1 + (t.g * 2.6 - 1) * f, 1 + (t.b * 2.6 - 1) * f);
+        } else {
+          const v = e.elite ? 1.06 : 1;
+          mesh.instanceColor.setXYZ(i, v, v, v);
+        }
+
+        // slime core follows the same bounce so the jelly stays coherent
+        if (type === 'slime' && i < this.slimeCoreMesh.count) {
+          dummy.position.set(e.x, hover + lift, e.z);
+          dummy.rotation.set(0, Math.atan2(this.hero.x - e.x, this.hero.z - e.z), 0);
+          dummy.scale.set(s * 0.92 * sxz, s * 0.92 * sy, s * 0.92 * sxz);
+          dummy.updateMatrix();
+          this.slimeCoreMesh.setMatrixAt(i, dummy.matrix);
+          this.slimeFaceMesh.setMatrixAt(i, dummy.matrix);
+        }
+
         // shadow
         if (shadowIdx < maxShadow) {
           dummy.position.set(e.x, 0.02, e.z);
           dummy.rotation.set(-Math.PI / 2, 0, 0);
-          dummy.scale.setScalar(e.radius * 1.8 * (e.fly ? 0.7 : 1));
+          dummy.scale.setScalar(e.radius * 1.55 * (e.fly ? 0.65 : 1));
           dummy.updateMatrix();
           this.shadowMesh.setMatrixAt(shadowIdx, dummy.matrix);
           shadowIdx++;
@@ -1351,12 +1378,27 @@ export class Arena {
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      if (type === 'slime') {
+        this.slimeCoreMesh.count = list.length;
+        this.slimeCoreMesh.instanceMatrix.needsUpdate = true;
+        this.slimeFaceMesh.count = list.length;
+        this.slimeFaceMesh.instanceMatrix.needsUpdate = true;
+      }
     }
     // hero shadow
     if (shadowIdx < maxShadow) {
       dummy.position.set(this.hero.x, 0.02, this.hero.z);
       dummy.rotation.set(-Math.PI / 2, 0, 0);
       dummy.scale.setScalar(1.1 * PLAYER_SCALE);
+      dummy.updateMatrix();
+      this.shadowMesh.setMatrixAt(shadowIdx, dummy.matrix);
+      shadowIdx++;
+    }
+    // boss shadow (soft, wide)
+    if (this.boss && this.boss.alive && shadowIdx < maxShadow) {
+      dummy.position.set(this.boss.x, 0.025, this.boss.z);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.scale.setScalar(this.boss.radius * 2.1);
       dummy.updateMatrix();
       this.shadowMesh.setMatrixAt(shadowIdx, dummy.matrix);
       shadowIdx++;
@@ -1406,9 +1448,11 @@ export class Arena {
       p.x += p.vx * dt;
       p.z += p.vz * dt;
       p.trailT = (p.trailT || 0) + dt;
-      if (p.trailT > 0.04) {
+      if (p.trailT > 0.03) {
         p.trailT = 0;
-        this.spark(p.x, p.y, p.z, p.kind, 1);
+        // glowing comet tail: soft sprites that shrink and fade behind the shot
+        this.trail.emit(p.x, p.y, p.z, p.r * 3.4, p.color, 0.2);
+        if (this.rng() < 0.35) this.spark(p.x, p.y, p.z, p.kind, 1);
       }
       // collision
       let hitSomething = false;
@@ -1456,23 +1500,35 @@ export class Arena {
     }
     this.projectiles = next;
 
-    // draw
+    // draw: white-hot elongated core + billboard glow shell
     const dummy = new THREE.Object3D();
+    const q = this.camera.quaternion;
     const n = Math.min(this.projectiles.length, 180);
     this.projMesh.count = n;
+    this.projGlow.count = n;
     for (let i = 0; i < n; i++) {
       const p = this.projectiles[i];
+      const pulse = 1 + Math.sin(this.time * 22 + i) * 0.12;
+      const c = COLOR_CACHE(p.color);
       dummy.position.set(p.x, p.y, p.z);
-      const pulse = 1 + Math.sin(this.time * 20 + i) * 0.12;
-      dummy.scale.setScalar(p.r * 1.0 * pulse);
-      dummy.rotation.set(0, this.time * 6 + i, 0);
+      dummy.rotation.set(0, Math.atan2(p.vx, p.vz), 0);
+      dummy.scale.set(p.r * 0.85 * pulse, p.r * 0.85 * pulse, p.r * 2.2 * pulse);
       dummy.updateMatrix();
       this.projMesh.setMatrixAt(i, dummy.matrix);
-      const c = new THREE.Color(p.color);
-      this.projMesh.instanceColor.setXYZ(i, c.r, c.g, c.b);
+      // core stays near-white so it reads as energy, colour lives in the halo
+      this.projMesh.instanceColor.setXYZ(i, 0.85 + c.r * 0.5, 0.85 + c.g * 0.5, 0.85 + c.b * 0.5);
+
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.quaternion.copy(q);
+      dummy.scale.setScalar(p.r * 4.2 * pulse);
+      dummy.updateMatrix();
+      this.projGlow.setMatrixAt(i, dummy.matrix);
+      this.projGlow.instanceColor.setXYZ(i, c.r, c.g, c.b);
     }
     this.projMesh.instanceMatrix.needsUpdate = true;
-    if (this.projMesh.instanceColor) this.projMesh.instanceColor.needsUpdate = true;
+    this.projMesh.instanceColor.needsUpdate = true;
+    this.projGlow.instanceMatrix.needsUpdate = true;
+    this.projGlow.instanceColor.needsUpdate = true;
   }
 
   nearestEnemyExcluding(x, z, maxDist, exclude) {
@@ -1508,6 +1564,24 @@ export class Arena {
     }
     b.group.position.set(b.x, Math.sin(this.time * 2) * 0.05, b.z);
     b.group.rotation.y = Math.atan2(dx, dz);
+    // boss idle animation: club sway, orbiting shards, pulsing aura
+    const parts = b.group.userData.parts;
+    if (parts) {
+      if (parts.club) parts.club.rotation.z = 0.55 + Math.sin(this.time * 1.8) * 0.14;
+      if (parts.headClub) parts.headClub.position.y = 1.78 + Math.sin(this.time * 1.8) * 0.05;
+      if (parts.shards) {
+        parts.shards.forEach((s, i) => {
+          s.rotation.y = this.time * 0.7 + i;
+          s.rotation.x = Math.sin(this.time * 0.9 + i) * 0.4;
+        });
+      }
+      if (parts.aura) {
+        parts.aura.rotation.z = this.time * 0.9;
+        parts.aura.scale.setScalar(1 + Math.sin(this.time * 3) * 0.06);
+      }
+      if (parts.ring) parts.ring.rotation.z = this.time * 0.6;
+      if (parts.heart) parts.heart.scale.setScalar(1 + Math.sin(this.time * 4) * 0.08);
+    }
     // stomp / radial burst
     b.cdb -= dt;
     if (b.cdb <= 0) {
@@ -1546,8 +1620,14 @@ export class Arena {
       b.life -= dt;
       b.x += b.vx * dt;
       b.z += b.vz * dt;
+      b.t = (b.t || 0) + dt;
+      if (b.t > 0.05) {
+        b.t = 0;
+        this.trail.emit(b.x, 0.9 * ENEMY_SCALE + 0.1, b.z, 0.7, 0xff4d6d, 0.22);
+      }
       if (dist2(b.x, b.z, this.hero.x, this.hero.z) < (b.r + HERO_RADIUS) ** 2) {
         this.damageHero(b.dmg);
+        this.flare.emit(b.x, 0.6, b.z, 0.7, 0xff5a7a, 0.24, 1);
         b.life = 0;
       }
       if (b.life > 0) next.push(b);
@@ -1559,7 +1639,8 @@ export class Arena {
     for (let i = 0; i < n; i++) {
       const b = this.bullets[i];
       dummy.position.set(b.x, 0.9 * ENEMY_SCALE, b.z);
-      dummy.scale.setScalar(b.r * 1.6);
+      const pulse = 1 + Math.sin(this.time * 18 + i) * 0.14;
+      dummy.scale.setScalar(b.r * 1.6 * pulse);
       dummy.rotation.set(0, this.time * 8 + i, 0);
       dummy.updateMatrix();
       this.bulletMesh.setMatrixAt(i, dummy.matrix);
@@ -1599,13 +1680,23 @@ export class Arena {
         const c = g.value >= 5 ? 0xffd35c : g.value >= 2 ? 0x8fe6ff : 0x9ff5dc;
         const col = COLOR_CACHE(c);
         this.gemMesh.instanceColor.setXYZ(n, col.r, col.g, col.b);
+        // soft halo underneath so a dropped gem is visible in a crowd
+        dummy.position.set(g.x, 0.18, g.z);
+        dummy.quaternion.copy(this.camera.quaternion);
+        dummy.scale.setScalar(g.value >= 5 ? 1.0 : 0.7);
+        dummy.updateMatrix();
+        this.gemGlow.setMatrixAt(n, dummy.matrix);
+        this.gemGlow.instanceColor.setXYZ(n, col.r, col.g, col.b);
         n++;
       }
       if (g.t < 90) next.push(g);
     }
     this.gems = next;
     this.gemMesh.count = n;
+    this.gemGlow.count = n;
     this.gemMesh.instanceMatrix.needsUpdate = true;
+    this.gemGlow.instanceMatrix.needsUpdate = true;
+    this.gemGlow.instanceColor.needsUpdate = true;
     if (this.gemMesh.instanceColor) this.gemMesh.instanceColor.needsUpdate = true;
   }
 
@@ -1729,28 +1820,11 @@ export class Arena {
   }
 
   spawnRing(x, z, color, dur, radius, width = 0.4) {
-    const slot = this.rings.find((r) => r.life <= 0) || this.rings[0];
-    slot.life = dur;
-    slot.max = dur;
-    slot.from = 0.2;
-    slot.to = radius;
-    slot.mesh.position.set(x, 0.05, z);
-    slot.mesh.material.color.setHex(color);
-    slot.mesh.material.opacity = 0.85;
-    slot.mesh.visible = true;
-    slot.mesh.scale.setScalar(0.2);
-    slot.width = width;
+    this.rings.spawn(x, z, color, dur, radius, width);
   }
 
   updateRings(dt) {
-    for (const r of this.rings) {
-      if (r.life <= 0) continue;
-      r.life -= dt;
-      const k = 1 - r.life / r.max;
-      r.mesh.scale.setScalar(lerp(r.from, r.to, Math.pow(k, 0.6)));
-      r.mesh.material.opacity = Math.max(0, 0.8 * (1 - k));
-      if (r.life <= 0) r.mesh.visible = false;
-    }
+    this.rings.update(dt);
     if (this.boltLife > 0) {
       this.boltLife -= dt;
       this.bolts.material.opacity = Math.max(0, this.boltLife / 0.28) * 0.9;
@@ -1814,17 +1888,20 @@ export class Arena {
 
   /* --------------------------------------------------------------- end -- */
 
-  addDamageNumber(x, y, z, value, crit) {
+  addDamageNumber(x, y, z, value, crit, element) {
     if (this.damageNumbers.length > 40) this.damageNumbers.shift();
+    // small scatter so simultaneous hits on the same body stay legible
     this.damageNumbers.push({
-      x,
+      x: x + (this.rng() - 0.5) * 0.55,
+      z: z + (this.rng() - 0.5) * 0.42,
       y,
-      z,
       value,
       crit,
+      el: element || this.stats.element,
       t: 0,
-      life: crit ? 0.95 : 0.75,
-      vx: (this.rng() - 0.5) * 0.5,
+      life: crit ? 0.95 : 0.78,
+      vx: (this.rng() - 0.5) * 0.7,
+      vz: (this.rng() - 0.5) * 0.3,
     });
   }
 
@@ -1916,6 +1993,10 @@ export class Arena {
       this.camera.position.x += sx;
       this.camera.position.z += sz;
     }
+    // billboard FX and ambient terrain keep breathing even while paused
+    this.trail.update(Math.min(dt, 0.05), this.camera);
+    this.flare.update(Math.min(dt, 0.05), this.camera);
+    this.terrain.update(Math.min(dt, 0.05), this.camera);
     this.renderer.render(this.scene, this.camera);
     this.renderOverlay(dt);
   }
@@ -1927,27 +2008,72 @@ export class Arena {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, this.vw, this.vh);
 
-    // damage numbers
+    // damage numbers — outlined, punch-scaled, element coloured
     const cam = this.camera;
     const v = new THREE.Vector3();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    if (this._vignette) {
+      ctx.fillStyle = this._vignette;
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    }
+    if (this.hero && this.hero.hurtFlash > 0) {
+      const f = Math.min(1, this.hero.hurtFlash / 0.4);
+      ctx.fillStyle = `rgba(255,40,70,${0.2 * f})`;
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    }
     for (const d of this.damageNumbers) {
       d.t += dt;
       const k = d.t / d.life;
       if (k >= 1) continue;
-      v.set(d.x, d.y + k * 1.1, d.z).project(cam);
+      const rise = Math.pow(k, 0.62) * 1.35;
+      v.set(d.x + d.vx * k, d.y + rise, d.z).project(cam);
       if (v.z > 1) continue;
       const sx = (v.x * 0.5 + 0.5) * this.vw;
       const sy = (-v.y * 0.5 + 0.5) * this.vh;
-      const alpha = 1 - Math.pow(k, 2);
-      const size = d.crit ? 22 : 15;
-      ctx.font = `900 ${size}px 'Pretendard', system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = `rgba(12,6,24,${alpha * 0.85})`;
-      ctx.strokeText(d.crit ? `${d.value}!` : `${d.value}`, sx, sy);
-      ctx.fillStyle = d.crit ? `rgba(255,214,92,${alpha})` : `rgba(255,255,255,${alpha})`;
-      ctx.fillText(d.crit ? `${d.value}!` : `${d.value}`, sx, sy);
+      // a point exactly on the camera plane projects to non-finite values
+      if (!Number.isFinite(sx) || !Number.isFinite(sy)) continue;
+      const alpha = k < 0.62 ? 1 : 1 - (k - 0.62) / 0.38;
+      const punch = d.crit ? 1 + 0.9 * Math.exp(-d.t * 18) : 1 + 0.45 * Math.exp(-d.t * 22);
+      const rawSize = (d.crit ? 26 : 17) * punch * (1 - k * 0.2);
+      const size = Number.isFinite(rawSize) && rawSize > 4 ? rawSize : 16;
+      const el = ELEMENTS[d.el] || ELEMENTS.white;
+      const base = d.crit ? '#ffd35c' : el?.color || '#ffffff';
+      const text = `${d.value}`;
+      ctx.globalAlpha = alpha;
+      ctx.font = `900 ${size.toFixed(1)}px 'Pretendard', system-ui, sans-serif`;
+      // dark outline keeps the number readable over any floor or horde
+      ctx.lineWidth = Math.max(2.2, size * 0.18);
+      ctx.strokeStyle = 'rgba(8,4,18,0.95)';
+      ctx.strokeText(text, sx, sy);
+      if (d.crit) {
+        ctx.lineWidth = Math.max(1.5, size * 0.11);
+        ctx.strokeStyle = 'rgba(255,190,80,0.55)';
+        ctx.strokeText(text, sx, sy);
+      }
+      const g = ctx.createLinearGradient(sx, sy - size * 0.7, sx, sy + size * 0.45);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.45, d.crit ? '#ffeaa6' : lighten(base, 0.6));
+      g.addColorStop(1, base);
+      ctx.fillStyle = g;
+      ctx.fillText(text, sx, sy);
+      // critical hit: little rotating sparkle burst around the number
+      if (d.crit && k < 0.42) {
+        const a0 = 0.85 * (1 - k / 0.42);
+        const r0 = size * 0.72 * punch;
+        ctx.strokeStyle = `rgba(255,214,92,${a0})`;
+        ctx.lineWidth = 2.2;
+        for (let s = 0; s < 4; s++) {
+          const a = (s * Math.PI) / 2 + d.t * 3.2;
+          ctx.beginPath();
+          ctx.moveTo(sx + Math.cos(a) * r0 * 0.55, sy + Math.sin(a) * r0 * 0.45);
+          ctx.lineTo(sx + Math.cos(a) * r0, sy + Math.sin(a) * r0 * 0.85);
+          ctx.stroke();
+        }
+      }
     }
+    ctx.globalAlpha = 1;
     this.damageNumbers = this.damageNumbers.filter((d) => d.t < d.life);
 
     // joystick
@@ -2016,6 +2142,29 @@ function COLOR_CACHE(hex) {
     _colorCache.set(hex, c);
   }
   return c;
+}
+
+/** Hit-flash tint for an element (white-hot but coloured). */
+function tintFor(element) {
+  const hex = ELEMENTS[element]?.color || '#ffffff';
+  let c = _colorCache.get(hex);
+  if (!c) {
+    c = new THREE.Color(hex);
+    _colorCache.set(hex, c);
+  }
+  return c;
+}
+
+/** Lighten a css colour for the top half of the damage-number gradient. */
+const _lightCache = new Map();
+function lighten(hex, amount) {
+  const key = `${hex}|${amount}`;
+  let out = _lightCache.get(key);
+  if (out) return out;
+  const c = new THREE.Color(hex).lerp(new THREE.Color(0xffffff), amount);
+  out = `#${c.getHexString()}`;
+  _lightCache.set(key, out);
+  return out;
 }
 
 function mulberry32(a) {

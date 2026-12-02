@@ -898,7 +898,8 @@ export function rarityColor(rarity) {
 /* shared radial glow sprite */
 let _radial = null;
 function radialTexture() {
-  if (_radial) return _radial;
+  // a fresh texture per call: these live inside a scene that may be disposed
+  // when the arena is rebuilt, and a cached texture would be disposed with it
   const size = 64;
   const c = document.createElement('canvas');
   c.width = c.height = size;
@@ -912,7 +913,6 @@ function radialTexture() {
   x.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
-  _radial = tex;
   return tex;
 }
 

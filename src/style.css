@@ -24,6 +24,11 @@
   --gem: #7fe8ff;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  /* Apps in Toss draws its native ⋯/✕ capsule over the top-right of the
+     webview; this reserves the strip it lives in (set by toss/safe-area.js). */
+  --capsule-top: 0px;
   --card-w: clamp(132px, 44vw, 210px);
   --card-h: calc(var(--card-w) * 1.26);
   --rar: #ff4dd2;
@@ -92,7 +97,8 @@ body.in-battle #app {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: calc(10px + var(--safe-t)) 14px 8px;
+  padding: calc(10px + var(--safe-t) + var(--capsule-top)) calc(14px + var(--safe-r)) 8px
+    calc(14px + var(--safe-l));
 }
 
 .brand {
@@ -1578,9 +1584,9 @@ body.in-battle #app {
 
 .hud-top {
   position: absolute;
-  left: 10px;
-  right: 10px;
-  top: calc(8px + var(--safe-t));
+  left: calc(10px + var(--safe-l));
+  right: calc(10px + var(--safe-r));
+  top: calc(8px + var(--safe-t) + var(--capsule-top));
   display: grid;
   gap: 4px;
   pointer-events: none;
@@ -1670,9 +1676,9 @@ body.in-battle #app {
 
 .hud-row {
   position: absolute;
-  left: 10px;
-  right: 10px;
-  top: calc(48px + var(--safe-t));
+  left: calc(10px + var(--safe-l));
+  right: calc(10px + var(--safe-r));
+  top: calc(48px + var(--safe-t) + var(--capsule-top));
   display: flex;
   align-items: center;
   gap: 5px;
@@ -1721,9 +1727,9 @@ body.in-battle #app {
 
 .bossbar {
   position: absolute;
-  left: 24px;
-  right: 24px;
-  top: calc(80px + var(--safe-t));
+  left: calc(24px + var(--safe-l));
+  right: calc(24px + var(--safe-r));
+  top: calc(80px + var(--safe-t) + var(--capsule-top));
   pointer-events: none;
 }
 

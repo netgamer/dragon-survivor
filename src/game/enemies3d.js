@@ -3,15 +3,47 @@
  *
  * Every type is a single merged, vertex-coloured geometry so the whole horde
  * renders from one InstancedMesh per type (a handful of draw calls on a phone).
+ * Silhouettes carry the read at the arena's small unit scale: hunched goblins,
+ * wide bat wings, plated skeletons, cracked magma golems — and the slime is a
+ * translucent jelly shell (one extra draw call) around a glowing core.
+ *
+ * Shading is painted into the vertices (bright crown → dark underside) so a
+ * flat Lambert/Phong material still shows volume without any texture or normal
+ * map, and the per-instance colour stays free for the white hit flash.
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* -------------------------------------------------------------- helpers -- */
 
 function paint(geo, hex) {
   const c = new THREE.Color(hex);
   const n = geo.attributes.position.count;
   const arr = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
+    arr[i * 3] = c.r;
+    arr[i * 3 + 1] = c.g;
+    arr[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return geo;
+}
+
+/** Vertical gradient over the part's own bounding box (crown → underside). */
+function shade(geo, topHex, bottomHex, gamma = 0.85) {
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const minY = bb.min.y;
+  const span = Math.max(1e-4, bb.max.y - minY);
+  const top = new THREE.Color(topHex);
+  const bottom = new THREE.Color(bottomHex);
+  const c = new THREE.Color();
+  const pos = geo.attributes.position;
+  const n = pos.count;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const k = Math.pow(Math.min(1, Math.max(0, (pos.getY(i) - minY) / span)), gamma);
+    c.copy(bottom).lerp(top, k);
     arr[i * 3] = c.r;
     arr[i * 3 + 1] = c.g;
     arr[i * 3 + 2] = c.b;
@@ -47,26 +79,83 @@ function place(geo, { pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1] } = {}
 }
 
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-const sph = (r, w = 8, h = 6) => new THREE.SphereGeometry(r, w, h);
+const sph = (r, w = 10, h = 8) => new THREE.SphereGeometry(r, w, h);
 const cone = (r, h, s = 5) => new THREE.ConeGeometry(r, h, s);
+const cap = (r, len, s = 4, rs = 6) => new THREE.CapsuleGeometry(r, len, s, rs);
+const ico = (r, d = 0) => new THREE.IcosahedronGeometry(r, d);
 
 /* ---------------------------------------------------------------- slime -- */
 
+/**
+ * Jelly shell. Rendered translucent so the separate glowing core shows
+ * through; every part is painted bright-on-top / deep-on-bottom for volume,
+ * with a wet highlight and a couple of surface bubbles.
+ */
 function slimeGeo() {
+  // translucent jelly shell only — the face, highlight and inner core live in
+  // a second, opaque mesh (slimeCoreGeo) so they stay crisp through the jelly
   const parts = [];
-  const body = new THREE.SphereGeometry(0.42, 10, 7);
-  body.applyMatrix4(new THREE.Matrix4().makeScale(1, 0.78, 1));
-  parts.push(paint(place(body, { pos: [0, 0.32, 0] }), 0x5ec46b));
-  // inner glow core
-  parts.push(paint(place(sph(0.22, 8, 6), { pos: [0, 0.3, 0] }), 0x2f7d3f));
-  for (const s of [-1, 1]) {
-    parts.push(paint(place(sph(0.075, 6, 5), { pos: [s * 0.14, 0.42, 0.32] }), 0x0a1a10));
-    parts.push(paint(place(sph(0.032, 5, 4), { pos: [s * 0.15, 0.44, 0.38] }), 0xd8ffe0));
-  }
-  // drips
+
+  const dome = new THREE.SphereGeometry(0.42, 14, 10);
+  dome.applyMatrix4(new THREE.Matrix4().makeScale(1, 0.82, 1));
+  parts.push(shade(place(dome, { pos: [0, 0.31, 0] }), 0xa9ff92, 0x2a7a3c));
+
+  const skirt = new THREE.SphereGeometry(0.45, 14, 6);
+  skirt.applyMatrix4(new THREE.Matrix4().makeScale(1, 0.3, 1));
+  parts.push(shade(place(skirt, { pos: [0, 0.13, 0] }), 0x74e07c, 0x1f612e));
+
+  return mergeParts(parts);
+}
+
+/** The glowing inner core of the slime (opaque, seen through the jelly). */
+function slimeCoreGeo() {
+  const parts = [];
+  parts.push(shade(place(sph(0.18, 10, 8), { pos: [0, 0.27, 0] }), 0x9dff86, 0x2f8f45, 1.5));
   for (let i = 0; i < 3; i++) {
-    parts.push(paint(place(sph(0.1 - i * 0.02, 6, 4), { pos: [(i - 1) * 0.25, 0.16, 0.12] }), 0x74d684));
+    const a = i * 2.1;
+    parts.push(paint(place(sph(0.045, 6, 5), { pos: [Math.sin(a) * 0.09, 0.21 + i * 0.06, Math.cos(a) * 0.09] }), 0xf0ffdc));
   }
+  return mergeParts(parts);
+}
+
+/**
+ * Face shell: eyes, smile, wet highlight and drips. Drawn in the transparent
+ * pass *after* the jelly so it stays crisp and bright instead of being tinted
+ * olive by the translucent body.
+ */
+function slimeFaceGeo() {
+  const parts = [];
+
+  const hl = new THREE.SphereGeometry(0.075, 8, 6);
+  hl.applyMatrix4(new THREE.Matrix4().makeScale(1.5, 0.55, 0.9));
+  parts.push(paint(place(hl, { pos: [-0.15, 0.45, 0.32], rot: [0.35, 0, 0.3] }), 0xf4fff0));
+
+  for (let i = 0; i < 3; i++) {
+    const a = -0.6 + i * 0.6;
+    parts.push(
+      paint(place(sph(0.045 - i * 0.006, 6, 5), { pos: [Math.sin(a) * 0.31, 0.2 + i * 0.08, Math.cos(a) * 0.31] }), 0xe4ffd6)
+    );
+  }
+
+  // eyes: pale sclera, dark pupil, catchlight
+  for (const s of [-1, 1]) {
+    parts.push(paint(place(sph(0.095, 8, 6), { pos: [s * 0.145, 0.35, 0.345] }), 0xfdfffd));
+    parts.push(paint(place(sph(0.058, 7, 6), { pos: [s * 0.148, 0.345, 0.405] }), 0x06110a));
+    parts.push(paint(place(sph(0.024, 5, 4), { pos: [s * 0.122, 0.382, 0.442] }), 0xffffff));
+  }
+  // tiny smile
+  const mouth = new THREE.SphereGeometry(0.055, 8, 6);
+  mouth.applyMatrix4(new THREE.Matrix4().makeScale(1.3, 0.42, 0.32));
+  parts.push(paint(place(mouth, { pos: [0, 0.235, 0.395] }), 0x0f3a1a));
+
+  // drips hanging off the skirt
+  for (let i = 0; i < 4; i++) {
+    const a = -1.1 + i * 0.72;
+    parts.push(
+      paint(place(sph(0.07 - i * 0.008, 6, 5), { pos: [Math.sin(a) * 0.36, 0.08, Math.cos(a) * 0.34] }), 0x59c268)
+    );
+  }
+
   return mergeParts(parts);
 }
 
@@ -74,31 +163,48 @@ function slimeGeo() {
 
 function goblinGeo() {
   const parts = [];
-  parts.push(paint(place(sph(0.26, 8, 6), { pos: [0, 0.52, 0], scale: [1, 1.15, 0.9] }), 0x6f9a3e));
-  parts.push(paint(place(sph(0.22, 9, 7), { pos: [0, 0.86, 0.02] }), 0x8ab84f));
-  // ears
+
+  // hunched torso with a hump on the back
+  parts.push(shade(place(sph(0.26, 10, 8), { pos: [0, 0.5, 0], scale: [1, 1.12, 0.86] }), 0x8ec255, 0x3d6527));
+  parts.push(shade(place(sph(0.17, 8, 6), { pos: [0, 0.63, -0.12] }), 0x7fb247, 0x3d6527));
+
+  // head, brow, hooked nose
+  parts.push(shade(place(sph(0.24, 11, 9), { pos: [0, 0.86, 0.01], scale: [1, 1.02, 1] }), 0xa8d96a, 0x54902f));
+  parts.push(paint(place(box(0.3, 0.055, 0.14), { pos: [0, 0.95, 0.13], rot: [0.18, 0, 0] }), 0x63a03a));
+  parts.push(paint(place(cone(0.055, 0.14, 5), { pos: [0, 0.86, 0.22], rot: [Math.PI / 2.4, 0, 0] }), 0xa6c96e));
+
+  // long pointed ears
   for (const s of [-1, 1]) {
-    parts.push(paint(place(cone(0.07, 0.3, 4), { pos: [s * 0.24, 0.9, 0], rot: [0, 0, s * 1.1] }), 0x7fa94a));
+    parts.push(paint(place(cone(0.075, 0.36, 4), { pos: [s * 0.26, 0.92, -0.01], rot: [0, 0, s * 1.18] }), 0x83ad4c));
+    parts.push(paint(place(cone(0.035, 0.22, 4), { pos: [s * 0.27, 0.92, 0.03], rot: [0, 0, s * 1.18] }), 0x4e7a2e));
   }
-  // nose
-  parts.push(paint(place(cone(0.05, 0.16, 4), { pos: [0, 0.84, 0.2], rot: [Math.PI / 2, 0, 0] }), 0x93c160));
-  // eyes
+
+  // glowing amber eyes + pupils + tiny fangs
   for (const s of [-1, 1]) {
-    parts.push(paint(place(sph(0.045, 6, 5), { pos: [s * 0.09, 0.9, 0.18] }), 0xffe14d));
-    parts.push(paint(place(sph(0.02, 4, 4), { pos: [s * 0.09, 0.9, 0.21] }), 0x2a0a0a));
+    parts.push(paint(place(sph(0.052, 7, 6), { pos: [s * 0.095, 0.9, 0.2] }), 0xffe14d));
+    parts.push(paint(place(sph(0.026, 6, 5), { pos: [s * 0.095, 0.9, 0.235] }), 0x2a0a0a));
+    parts.push(paint(place(cone(0.016, 0.06, 4), { pos: [s * 0.05, 0.79, 0.21], rot: [Math.PI, 0, 0] }), 0xfff6e0));
   }
-  // arms
+
+  // shoulder pad, belt, loincloth
+  parts.push(paint(place(sph(0.12, 8, 6), { pos: [0.22, 0.64, 0.02], scale: [1, 0.8, 1] }), 0x8a5a2b));
+  parts.push(paint(place(box(0.32, 0.075, 0.25), { pos: [0, 0.37, 0] }), 0x5a3a1a));
+  parts.push(paint(place(box(0.07, 0.07, 0.02), { pos: [0, 0.37, 0.13] }), 0xffd35c));
+  parts.push(paint(place(box(0.2, 0.17, 0.025), { pos: [0, 0.27, 0.13] }), 0x8a5a2b));
+
+  // arms + legs
   for (const s of [-1, 1]) {
-    parts.push(paint(place(new THREE.CapsuleGeometry(0.055, 0.2, 3, 6), { pos: [s * 0.24, 0.55, 0.02], rot: [0, 0, s * 0.5] }), 0x6f9a3e));
+    parts.push(paint(place(cap(0.055, 0.19, 3, 6), { pos: [s * 0.25, 0.53, 0.02], rot: [0, 0, s * 0.42] }), 0x78a846));
+    parts.push(paint(place(cap(0.06, 0.15, 3, 6), { pos: [s * 0.11, 0.19, 0] }), 0x54802f));
+    parts.push(paint(place(sph(0.06, 6, 5), { pos: [s * 0.11, 0.09, 0.03], scale: [1.1, 0.7, 1.3] }), 0x3f6526));
   }
-  // legs
-  for (const s of [-1, 1]) {
-    parts.push(paint(place(new THREE.CapsuleGeometry(0.06, 0.16, 3, 6), { pos: [s * 0.11, 0.22, 0] }), 0x5f8834));
-  }
-  // loincloth
-  parts.push(paint(place(box(0.26, 0.12, 0.22), { pos: [0, 0.36, 0] }), 0x8a5a2b));
-  // dagger
-  parts.push(paint(place(box(0.04, 0.28, 0.04), { pos: [0.32, 0.62, 0.1], rot: [0, 0, -0.4] }), 0xd8dde8));
+
+  // dagger with a glowing rune notch
+  parts.push(paint(place(box(0.035, 0.3, 0.014), { pos: [0.33, 0.62, 0.11], rot: [0, 0, -0.38] }), 0xdae5f2));
+  parts.push(paint(place(box(0.11, 0.024, 0.026), { pos: [0.27, 0.48, 0.11], rot: [0, 0, -0.38] }), 0x6b4a2a));
+  parts.push(paint(place(box(0.03, 0.09, 0.03), { pos: [0.25, 0.44, 0.11], rot: [0, 0, -0.38] }), 0x4a3018));
+  parts.push(paint(place(box(0.012, 0.13, 0.02), { pos: [0.355, 0.64, 0.12], rot: [0, 0, -0.38] }), 0x9ff5dc));
+
   return mergeParts(parts);
 }
 
@@ -106,28 +212,54 @@ function goblinGeo() {
 
 function batGeo() {
   const parts = [];
-  parts.push(paint(place(sph(0.19, 8, 6), { pos: [0, 0.5, 0] }), 0x6b3f9a));
-  // ears
+
+  // body + head
+  parts.push(shade(place(sph(0.18, 10, 8), { pos: [0, 0.5, 0], scale: [1, 1.05, 0.95] }), 0x9260d0, 0x3a1f5c));
+  parts.push(shade(place(sph(0.135, 9, 7), { pos: [0, 0.66, 0.02] }), 0xa878e0, 0x4a2a70));
+
+  // tall ears + inner ear
   for (const s of [-1, 1]) {
-    parts.push(paint(place(cone(0.05, 0.16, 4), { pos: [s * 0.1, 0.66, -0.02], rot: [0, 0, s * 0.3] }), 0x5a3385));
+    parts.push(paint(place(cone(0.055, 0.22, 4), { pos: [s * 0.09, 0.79, -0.01], rot: [0, 0, s * 0.24] }), 0x7a4cb4));
+    parts.push(paint(place(cone(0.028, 0.13, 4), { pos: [s * 0.09, 0.78, 0.01], rot: [0, 0, s * 0.24] }), 0x3a1b52));
   }
-  // eyes
+
+  // eyes + fangs
   for (const s of [-1, 1]) {
-    parts.push(paint(place(sph(0.035, 5, 4), { pos: [s * 0.07, 0.52, 0.16] }), 0xff5a8a));
+    parts.push(paint(place(sph(0.038, 6, 5), { pos: [s * 0.058, 0.67, 0.115] }), 0xff8fc0));
+    parts.push(paint(place(sph(0.018, 5, 4), { pos: [s * 0.058, 0.67, 0.14] }), 0x35000f));
+    parts.push(paint(place(cone(0.012, 0.05, 4), { pos: [s * 0.03, 0.585, 0.13], rot: [Math.PI, 0, 0] }), 0xfff4e8));
   }
-  // wings (flat triangles)
+
+  // wings: membrane + three finger bones so the edge reads at a distance
   for (const s of [-1, 1]) {
     const wing = new THREE.BufferGeometry();
     wing.setAttribute(
       'position',
       new THREE.Float32BufferAttribute(
-        [0, 0, 0, s * 0.55, 0.1, -0.05, s * 0.35, -0.18, 0.05, 0, 0, 0, s * 0.35, -0.18, 0.05, s * 0.12, -0.3, 0.04],
+        [
+          0, 0, 0,
+          s * 0.58, 0.12, -0.06,
+          s * 0.4, -0.16, 0.06,
+          0, 0, 0,
+          s * 0.4, -0.16, 0.06,
+          s * 0.14, -0.3, 0.05,
+          0, 0, 0,
+          s * 0.3, 0.22, 0.03,
+          s * 0.58, 0.12, -0.06,
+        ],
         3
       )
     );
     wing.computeVertexNormals();
-    parts.push(paint(place(wing, { pos: [s * 0.12, 0.56, 0] }), 0x8d5fc4));
+    parts.push(shade(place(wing, { pos: [s * 0.11, 0.55, -0.01] }), 0xa06ee0, 0x4b2470));
+
   }
+
+  // little clawed feet
+  for (const s of [-1, 1]) {
+    parts.push(paint(place(sph(0.035, 5, 4), { pos: [s * 0.06, 0.36, 0.05] }), 0x4a2a70));
+  }
+
   return mergeParts(parts);
 }
 
@@ -135,28 +267,62 @@ function batGeo() {
 
 function skeletonGeo() {
   const parts = [];
-  parts.push(paint(place(box(0.3, 0.34, 0.2), { pos: [0, 0.5, 0] }), 0xe8e4d6));
-  // ribs
+
+  // pelvis, spine, ribs
+  parts.push(paint(place(box(0.24, 0.1, 0.16), { pos: [0, 0.42, 0] }), 0xd8d2c2));
   for (let i = 0; i < 3; i++) {
-    parts.push(paint(place(box(0.26, 0.04, 0.22), { pos: [0, 0.4 + i * 0.09, 0.01] }), 0xcac3b0));
+    parts.push(paint(place(box(0.055, 0.07, 0.05), { pos: [0, 0.47 + i * 0.075, -0.03] }), 0xbfb8a6));
+    const rib = new THREE.TorusGeometry(0.135 - i * 0.008, 0.021, 4, 10, Math.PI * 1.15);
+    parts.push(
+      paint(place(rib, { pos: [0, 0.5 + i * 0.075, 0.01], rot: [Math.PI / 2, 0, -Math.PI * 0.075] }), 0xe6e0d0)
+    );
   }
-  // spine
-  parts.push(paint(place(box(0.06, 0.4, 0.06), { pos: [0, 0.5, -0.11] }), 0xb9b2a0));
-  // skull
-  parts.push(paint(place(sph(0.18, 9, 7), { pos: [0, 0.86, 0.02], scale: [0.9, 1, 1.05] }), 0xf2eee2));
-  parts.push(paint(place(box(0.16, 0.08, 0.1), { pos: [0, 0.76, 0.14] }), 0xe4dfd0));
+  // shoulder girdle
+  parts.push(paint(place(box(0.38, 0.06, 0.14), { pos: [0, 0.74, 0] }), 0xdcd6c6));
+
+  // skull, jaw, sockets + ember glow, rusted helm
+  parts.push(shade(place(sph(0.17, 11, 9), { pos: [0, 0.88, 0.02], scale: [0.92, 1, 1.04] }), 0xf6f2e6, 0xbdb6a4));
+  parts.push(paint(place(box(0.13, 0.06, 0.1), { pos: [0, 0.79, 0.11] }), 0xe4dfd0));
   for (const s of [-1, 1]) {
-    parts.push(paint(place(sph(0.045, 5, 4), { pos: [s * 0.07, 0.88, 0.14] }), 0x1a1420));
-    parts.push(paint(place(sph(0.04, 5, 4), { pos: [s * 0.07, 0.89, 0.16] }), 0x66e0ff));
+    parts.push(paint(place(sph(0.05, 6, 5), { pos: [s * 0.07, 0.885, 0.135] }), 0x120c18));
+    parts.push(paint(place(sph(0.03, 5, 4), { pos: [s * 0.07, 0.885, 0.16] }), 0x66e0ff));
+    // teeth
+    parts.push(paint(place(box(0.03, 0.04, 0.02), { pos: [s * 0.035, 0.775, 0.155] }), 0xfffaf0));
   }
-  // arms + legs
+  const helm = new THREE.CylinderGeometry(0.185, 0.19, 0.06, 10);
+  parts.push(paint(place(helm, { pos: [0, 0.945, 0.01] }), 0x6a6478));
+  parts.push(paint(place(box(0.05, 0.12, 0.04), { pos: [0, 0.89, 0.19] }), 0x5c5668));
+  parts.push(paint(place(cone(0.045, 0.1, 4), { pos: [0, 1.0, 0.01] }), 0x7a7490));
+
+  // arms, sword arm grip
   for (const s of [-1, 1]) {
-    parts.push(paint(place(new THREE.CapsuleGeometry(0.04, 0.2, 3, 5), { pos: [s * 0.2, 0.5, 0.02], rot: [0, 0, s * 0.3] }), 0xdfd9c9));
-    parts.push(paint(place(new THREE.CapsuleGeometry(0.045, 0.18, 3, 5), { pos: [s * 0.1, 0.2, 0] }), 0xdfd9c9));
+    parts.push(paint(place(cap(0.036, 0.2, 3, 5), { pos: [s * 0.21, 0.55, 0.02], rot: [0, 0, s * 0.28] }), 0xe0dac9));
+    parts.push(paint(place(cap(0.042, 0.18, 3, 5), { pos: [s * 0.11, 0.22, 0] }), 0xe0dac9));
+    parts.push(paint(place(box(0.09, 0.05, 0.09), { pos: [s * 0.11, 0.09, 0.02] }), 0x6b6455));
   }
+
+  // round shield on the left arm
+  const shield = new THREE.CylinderGeometry(0.17, 0.17, 0.035, 10);
+  parts.push(paint(place(shield, { pos: [-0.31, 0.55, 0.1], rot: [Math.PI / 2, 0, 0.1] }), 0x6b4a2a));
+  parts.push(paint(place(sph(0.055, 6, 5), { pos: [-0.31, 0.55, 0.135], scale: [1, 1, 0.6] }), 0x9aa3b4));
+
   // sword
-  parts.push(paint(place(box(0.05, 0.34, 0.03), { pos: [0.3, 0.46, 0.08], rot: [0, 0, -0.35] }), 0x9aa3b4));
-  parts.push(paint(place(box(0.14, 0.03, 0.05), { pos: [0.26, 0.32, 0.08], rot: [0, 0, -0.35] }), 0x6b4a2a));
+  parts.push(paint(place(box(0.045, 0.34, 0.016), { pos: [0.33, 0.5, 0.1], rot: [0, 0, -0.34] }), 0xa9b4c6));
+  parts.push(paint(place(box(0.13, 0.026, 0.03), { pos: [0.28, 0.37, 0.1], rot: [0, 0, -0.34] }), 0x6b4a2a));
+  parts.push(paint(place(box(0.03, 0.08, 0.03), { pos: [0.27, 0.33, 0.1], rot: [0, 0, -0.34] }), 0x40301c));
+  parts.push(paint(place(box(0.012, 0.2, 0.018), { pos: [0.35, 0.52, 0.108], rot: [0, 0, -0.34] }), 0x9fe4ff));
+
+  // tattered cape
+  for (const s of [-1, 1]) {
+    const cape = new THREE.BufferGeometry();
+    cape.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute([0, 0, 0, s * 0.16, -0.44, -0.08, 0, -0.5, -0.02], 3)
+    );
+    cape.computeVertexNormals();
+    parts.push(paint(place(cape, { pos: [0, 0.72, -0.09] }), 0x3a2a4a));
+  }
+
   return mergeParts(parts);
 }
 
@@ -164,21 +330,50 @@ function skeletonGeo() {
 
 function golemGeo() {
   const parts = [];
-  parts.push(paint(place(box(0.5, 0.55, 0.42), { pos: [0, 0.55, 0] }), 0x5a5f70));
-  parts.push(paint(place(box(0.7, 0.22, 0.46), { pos: [0, 0.82, 0] }), 0x6a7183));
-  parts.push(paint(place(sph(0.2, 7, 6), { pos: [0, 0.95, 0.05] }), 0x7c8496));
-  // glowing core
-  parts.push(paint(place(sph(0.11, 6, 5), { pos: [0, 0.56, 0.22] }), 0xff8a2e));
-  parts.push(paint(place(box(0.05, 0.3, 0.03), { pos: [0, 0.56, 0.24] }), 0xffc46a));
-  // shoulder rocks
+
+  // blocky torso + head
+  parts.push(shade(place(ico(0.44, 0), { pos: [0, 0.56, 0], scale: [1.05, 1.15, 0.9] }), 0x76809a, 0x2f3442));
+  parts.push(shade(place(ico(0.19, 0), { pos: [0, 1.0, 0.04] }), 0x8a93ac, 0x3b4050));
+
+  // shoulder boulders + arms + fists
   for (const s of [-1, 1]) {
-    parts.push(paint(place(box(0.2, 0.2, 0.24), { pos: [s * 0.36, 0.86, 0] }), 0x767d8f));
-    parts.push(paint(place(new THREE.CapsuleGeometry(0.1, 0.2, 3, 6), { pos: [s * 0.4, 0.55, 0], rot: [0, 0, s * 0.12] }), 0x656b7c));
-    parts.push(paint(place(box(0.16, 0.12, 0.18), { pos: [s * 0.42, 0.34, 0.02] }), 0x767d8f));
-    parts.push(paint(place(box(0.18, 0.22, 0.2), { pos: [s * 0.16, 0.18, 0] }), 0x545a6a));
+    parts.push(shade(place(sph(0.2, 8, 6), { pos: [s * 0.4, 0.83, 0], scale: [1, 0.9, 1] }), 0x8b95ae, 0x3b4050));
+    parts.push(
+      shade(place(new THREE.CylinderGeometry(0.1, 0.13, 0.42, 6), { pos: [s * 0.46, 0.55, 0.02], rot: [0.08, 0, s * 0.14] }), 0x78829a, 0x333846)
+    );
+    parts.push(shade(place(ico(0.16, 0), { pos: [s * 0.5, 0.28, 0.04], scale: [1.1, 0.95, 1.1] }), 0x828ca4, 0x2f3442));
+    // legs
+    parts.push(shade(place(box(0.2, 0.24, 0.22), { pos: [s * 0.17, 0.14, 0] }), 0x6d768c, 0x2a2e3a));
     // eyes
-    parts.push(paint(place(sph(0.04, 5, 4), { pos: [s * 0.08, 0.97, 0.17] }), 0xffd35c));
+    parts.push(paint(place(sph(0.045, 5, 4), { pos: [s * 0.08, 1.01, 0.17] }), 0xffd35c));
   }
+
+  // magma core + glowing cracks in the chest and molten seams
+  parts.push(paint(place(sph(0.14, 8, 6), { pos: [0, 0.58, 0.32], scale: [1.1, 1, 0.6] }), 0xff9a3c));
+  parts.push(paint(place(sph(0.075, 6, 5), { pos: [0, 0.58, 0.37], scale: [1, 0.8, 0.5] }), 0xffe0a0));
+  const cracks = [
+    [0.02, 0.62, 0.33, 0.03, 0.26, Math.PI * 0.06],
+    [-0.14, 0.5, 0.3, 0.03, 0.22, Math.PI * 0.22],
+    [0.17, 0.46, 0.28, 0.028, 0.2, -Math.PI * 0.18],
+    [0.0, 0.36, 0.26, 0.026, 0.2, Math.PI * 0.1],
+  ];
+  for (const [cx, cy, cz, w, h, rot] of cracks) {
+    parts.push(paint(place(box(w, h, 0.03), { pos: [cx, cy, cz], rot: [0, 0, rot] }), 0xff7a2e));
+  }
+  // molten seams on the shoulders and legs
+  parts.push(paint(place(box(0.02, 0.14, 0.03), { pos: [0.42, 0.86, 0.1], rot: [0, 0, 0.5] }), 0xff8a2e));
+  parts.push(paint(place(box(0.02, 0.12, 0.03), { pos: [-0.44, 0.82, 0.08], rot: [0, 0, -0.4] }), 0xff8a2e));
+
+  // moss patches and floating shards
+  parts.push(paint(place(sph(0.09, 6, 5), { pos: [0.18, 0.92, 0.16], scale: [1.6, 0.4, 1.2] }), 0x3f6b3a));
+  parts.push(paint(place(sph(0.07, 6, 5), { pos: [-0.2, 0.72, 0.24], scale: [1.3, 0.4, 1] }), 0x35592f));
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.4;
+    parts.push(
+      paint(place(cone(0.07, 0.2, 3), { pos: [Math.cos(a) * 0.55, 1.1 + Math.sin(i) * 0.08, Math.sin(a) * 0.35], rot: [Math.sin(a) * 0.6, a, Math.cos(a) * 0.5] }), 0x8a93ac)
+    );
+  }
+
   return mergeParts(parts);
 }
 
@@ -188,103 +383,239 @@ function golemGeo() {
 export function buildBoss(kind) {
   const g = new THREE.Group();
   const glowMat = new THREE.MeshStandardMaterial({
-    color: 0xff8a2e,
-    emissive: 0xff5a12,
-    emissiveIntensity: 1.6,
-    roughness: 0.4,
-    metalness: 0.2,
+    color: 0xffb066,
+    emissive: 0xff6a12,
+    emissiveIntensity: 2.1,
+    roughness: 0.35,
+    metalness: 0.1,
     toneMapped: false,
   });
   const dark = new THREE.MeshStandardMaterial({ color: 0x2c2438, roughness: 0.7, metalness: 0.3, flatShading: true });
-  const rock = new THREE.MeshStandardMaterial({ color: 0x4a4558, roughness: 0.85, metalness: 0.15, flatShading: true });
+  const rock = new THREE.MeshStandardMaterial({ color: 0x6b6478, roughness: 0.8, metalness: 0.15, flatShading: true, emissive: 0x150a14, emissiveIntensity: 1 });
+  const plate = new THREE.MeshStandardMaterial({ color: 0x5b5570, roughness: 0.42, metalness: 0.6, flatShading: true });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xffd35c, roughness: 0.22, metalness: 0.95 });
 
   if (kind === 'goblin-king') {
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 9), new THREE.MeshStandardMaterial({ color: 0x6f9a3e, roughness: 0.6, flatShading: true }));
+    const skin = new THREE.MeshStandardMaterial({ color: 0x8ab84f, roughness: 0.62, metalness: 0.05, flatShading: true });
+    const skinDark = new THREE.MeshStandardMaterial({ color: 0x6f9a3e, roughness: 0.66, flatShading: true });
+
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.7, 14, 10), skin);
     body.scale.set(1, 1.2, 0.9);
     body.position.y = 1.2;
     g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 9), new THREE.MeshStandardMaterial({ color: 0x8ab84f, roughness: 0.55, flatShading: true }));
+    // belly
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 9), new THREE.MeshStandardMaterial({ color: 0xa8c96a, roughness: 0.7, flatShading: true }));
+    belly.scale.set(1, 1.05, 0.55);
+    belly.position.set(0, 1.05, 0.42);
+    g.add(belly);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), new THREE.MeshStandardMaterial({ color: 0x9ec95c, roughness: 0.58, flatShading: true }));
     head.position.y = 2.0;
     g.add(head);
+    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), skinDark);
+    jaw.scale.set(1.1, 0.7, 0.9);
+    jaw.position.set(0, 1.74, 0.16);
+    g.add(jaw);
+
     for (const s of [-1, 1]) {
-      const ear = new THREE.Mesh(cone(0.16, 0.7, 4), new THREE.MeshStandardMaterial({ color: 0x7fa94a, flatShading: true }));
-      ear.position.set(s * 0.55, 2.1, 0);
-      ear.rotation.z = s * 1.1;
+      const ear = new THREE.Mesh(cone(0.16, 0.75, 4), new THREE.MeshStandardMaterial({ color: 0x7fa94a, flatShading: true }));
+      ear.position.set(s * 0.55, 2.08, -0.02);
+      ear.rotation.z = s * 1.05;
+      ear.rotation.x = -0.2;
       g.add(ear);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), glowMat);
-      eye.position.set(s * 0.2, 2.05, 0.42);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 6), glowMat);
+      eye.position.set(s * 0.2, 2.06, 0.4);
       g.add(eye);
-      const tusk = new THREE.Mesh(cone(0.05, 0.22, 4), new THREE.MeshStandardMaterial({ color: 0xf0ead6, flatShading: true }));
-      tusk.position.set(s * 0.13, 1.85, 0.45);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.1), skinDark);
+      brow.position.set(s * 0.2, 2.18, 0.36);
+      brow.rotation.z = s * -0.22;
+      g.add(brow);
+      const tusk = new THREE.Mesh(cone(0.055, 0.24, 4), new THREE.MeshStandardMaterial({ color: 0xfff4e0, roughness: 0.4, flatShading: true }));
+      tusk.position.set(s * 0.14, 1.66, 0.44);
       tusk.rotation.x = Math.PI;
       g.add(tusk);
-    }
-    // crown
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      const spike = new THREE.Mesh(cone(0.07, 0.32, 4), new THREE.MeshStandardMaterial({ color: 0xffd35c, metalness: 0.9, roughness: 0.25 }));
-      spike.position.set(Math.cos(a) * 0.34, 2.48, Math.sin(a) * 0.34);
+      // shoulder guard
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), plate);
+      pad.scale.set(1.1, 0.7, 1.1);
+      pad.position.set(s * 0.72, 1.62, 0);
+      g.add(pad);
+      const spike = new THREE.Mesh(cone(0.09, 0.34, 4), rock);
+      spike.position.set(s * 0.82, 1.85, 0);
+      spike.rotation.z = s * 0.35;
       g.add(spike);
+      // arm
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.55, 4, 6), skin);
+      arm.position.set(s * 0.78, 1.14, 0.05);
+      arm.rotation.z = s * 0.18;
+      g.add(arm);
+      // leg
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.4, 4, 6), skinDark);
+      leg.position.set(s * 0.28, 0.42, 0);
+      g.add(leg);
     }
-    // club
-    const club = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, 1.4, 6), new THREE.MeshStandardMaterial({ color: 0x6b4a2a, flatShading: true }));
-    club.position.set(0.95, 1.1, 0.1);
-    club.rotation.z = 0.5;
+    // crown with gems
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.14, 12, 1, true), gold);
+    band.position.y = 2.42;
+    g.add(band);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const spike = new THREE.Mesh(cone(0.075, 0.36, 4), gold);
+      spike.position.set(Math.cos(a) * 0.4, 2.6, Math.sin(a) * 0.4);
+      g.add(spike);
+      if (i % 2 === 0) {
+        const gem = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 5), new THREE.MeshStandardMaterial({ color: 0xff4d94, emissive: 0xd01a5e, emissiveIntensity: 1.6, toneMapped: false }));
+        gem.position.set(Math.cos(a) * 0.43, 2.44, Math.sin(a) * 0.43);
+        g.add(gem);
+      }
+    }
+    // spiked club
+    const club = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.17, 1.6, 6), new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 0.8, flatShading: true }));
+    club.position.set(1.05, 1.22, 0.1);
+    club.rotation.z = 0.55;
     g.add(club);
+    const headClub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), rock);
+    headClub.position.set(1.42, 1.78, 0.1);
+    g.add(headClub);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const sp = new THREE.Mesh(cone(0.06, 0.2, 4), plate);
+      sp.position.set(1.42 + Math.cos(a) * 0.22, 1.78 + Math.sin(a) * 0.22, 0.1);
+      sp.rotation.z = -a;
+      g.add(sp);
+    }
+    // tattered cape hanging behind the shoulders (flat, so it never hides the
+    // boss silhouette from the overhead camera)
+    const cape = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.5, 1, 3), new THREE.MeshStandardMaterial({ color: 0x4a1f3a, roughness: 0.9, side: THREE.DoubleSide, flatShading: true }));
+    cape.position.set(0, 1.15, -0.42);
+    cape.rotation.x = 0.1;
+    g.add(cape);
+    const aura = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.055, 6, 28), new THREE.MeshBasicMaterial({ color: 0xffb04d, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    aura.rotation.x = Math.PI / 2;
+    aura.position.y = 0.1;
+    g.add(aura);
+    g.userData.parts = { club, headClub, aura };
   } else if (kind === 'bone-knight') {
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.6), dark);
+    // torso armour
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.0, 0.62), dark);
     torso.position.y = 1.5;
     g.add(torso);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 9), new THREE.MeshStandardMaterial({ color: 0xf2eee2, roughness: 0.5, flatShading: true }));
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.2), plate);
+    chest.position.set(0, 1.62, 0.32);
+    g.add(chest);
+    for (let i = 0; i < 3; i++) {
+      const rune = new THREE.Mesh(new THREE.BoxGeometry(0.32 - i * 0.06, 0.05, 0.03), new THREE.MeshStandardMaterial({ color: 0x66e0ff, emissive: 0x33ccff, emissiveIntensity: 1.8, toneMapped: false }));
+      rune.position.set(0, 1.78 - i * 0.14, 0.43);
+      g.add(rune);
+    }
+    // skull + crown of horns
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), new THREE.MeshStandardMaterial({ color: 0xf6f2e6, roughness: 0.45, flatShading: true }));
     skull.position.y = 2.3;
     g.add(skull);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.3), new THREE.MeshStandardMaterial({ color: 0xe4dfd0, roughness: 0.5, flatShading: true }));
+    jaw.position.set(0, 2.0, 0.16);
+    g.add(jaw);
     for (const s of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 5), new THREE.MeshStandardMaterial({ color: 0x66e0ff, emissive: 0x33ccff, emissiveIntensity: 2, toneMapped: false }));
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshStandardMaterial({ color: 0x9ff5ff, emissive: 0x33ccff, emissiveIntensity: 2.4, toneMapped: false }));
       eye.position.set(s * 0.16, 2.34, 0.34);
       g.add(eye);
-      const horn = new THREE.Mesh(cone(0.09, 0.5, 4), dark);
-      horn.position.set(s * 0.32, 2.62, 0);
-      horn.rotation.z = s * 0.5;
+      const socket = new THREE.Mesh(new THREE.SphereGeometry(0.145, 8, 6), new THREE.MeshStandardMaterial({ color: 0x0a0612, roughness: 0.9 }));
+      socket.position.set(s * 0.16, 2.34, 0.3);
+      g.add(socket);
+      const horn = new THREE.Mesh(cone(0.1, 0.6, 5), dark);
+      horn.position.set(s * 0.33, 2.6, -0.02);
+      horn.rotation.z = s * 0.55;
       g.add(horn);
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), plate);
+      pauldron.scale.set(1, 0.8, 1.1);
+      pauldron.position.set(s * 0.66, 1.92, 0);
+      g.add(pauldron);
       const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.5, 4, 6), dark);
-      arm.position.set(s * 0.62, 1.5, 0);
+      arm.position.set(s * 0.7, 1.5, 0);
       g.add(arm);
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.5, 4, 6), dark);
+      leg.position.set(s * 0.24, 0.6, 0);
+      g.add(leg);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 0.45), plate);
+      foot.position.set(s * 0.24, 0.2, 0.06);
+      g.add(foot);
     }
-    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 0.06), new THREE.MeshStandardMaterial({ color: 0xc8d4e8, metalness: 0.9, roughness: 0.2 }));
-    sword.position.set(0.72, 1.35, 0.15);
-    sword.rotation.z = -0.25;
-    g.add(sword);
-    const aura = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.05, 6, 24), new THREE.MeshBasicMaterial({ color: 0x66e0ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    // great sword
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.9, 0.07), new THREE.MeshStandardMaterial({ color: 0xc8d4e8, metalness: 0.9, roughness: 0.18 }));
+    blade.position.set(0.88, 1.5, 0.18);
+    blade.rotation.z = -0.22;
+    g.add(blade);
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.8, 0.02), new THREE.MeshStandardMaterial({ color: 0x9fe4ff, emissive: 0x33ccff, emissiveIntensity: 1.2, toneMapped: false }));
+    edge.position.set(0.94, 1.5, 0.22);
+    edge.rotation.z = -0.22;
+    g.add(edge);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.14), plate);
+    guard.position.set(0.7, 0.62, 0.14);
+    guard.rotation.z = -0.22;
+    g.add(guard);
+    // ghostly aura ring at the feet
+    const aura = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.05, 6, 28), new THREE.MeshBasicMaterial({ color: 0x66e0ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     aura.rotation.x = Math.PI / 2;
     aura.position.y = 0.9;
     g.add(aura);
+    const cape = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 1.7, 1, 3), new THREE.MeshStandardMaterial({ color: 0x1d2b46, roughness: 0.95, side: THREE.DoubleSide, flatShading: true }));
+    cape.position.set(0, 1.3, -0.44);
+    cape.rotation.x = 0.1;
+    g.add(cape);
+    g.userData.parts = { aura, blade };
   } else {
     // magma golem
-    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1.05, 0), rock);
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 1), rock);
     core.position.y = 1.5;
     g.add(core);
-    const heart = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), glowMat);
-    heart.position.set(0, 1.5, 0.75);
+    // the camera looks down from behind the hero, so the molten core has to sit
+    // high and forward to stay visible: read the glow from above as well
+    const heart = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), glowMat);
+    heart.position.set(0, 1.95, 0.7);
     g.add(heart);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const shard = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.7, 4), rock);
-      shard.position.set(Math.cos(a) * 0.95, 1.5 + Math.sin(i * 2) * 0.4, Math.sin(a) * 0.95);
+    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff0c0, toneMapped: false }));
+    inner.position.set(0, 1.98, 0.85);
+    g.add(inner);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.5;
+      const crack = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.6), new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false }));
+      crack.position.set(Math.cos(a) * 0.45, 2.25, Math.sin(a) * 0.35 + 0.15);
+      crack.rotation.y = a;
+      g.add(crack);
+    }
+    const shards = [];
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const shard = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.8, 4), rock);
+      shard.position.set(Math.cos(a) * 1.0, 1.5 + Math.sin(i * 2) * 0.45, Math.sin(a) * 1.0);
       shard.rotation.set(Math.sin(a) * 0.6, a, Math.cos(a) * 0.6);
       g.add(shard);
+      shards.push(shard);
     }
     for (const s of [-1, 1]) {
-      const fist = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.6, 0.7), rock);
-      fist.position.set(s * 1.25, 0.9, 0.2);
+      const fist = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.68, 0.78), rock);
+      fist.position.set(s * 1.3, 0.95, 0.22);
       g.add(fist);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), glowMat);
-      eye.position.set(s * 0.3, 1.85, 0.92);
+      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), glowMat);
+      knuckle.position.set(s * 1.3, 1.2, 0.58);
+      g.add(knuckle);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), glowMat);
+      eye.position.set(s * 0.34, 2.1, 0.8);
       g.add(eye);
+      const armCrack = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 0.05), new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false }));
+      armCrack.position.set(s * 1.3, 1.0, 0.6);
+      armCrack.rotation.z = s * 0.3;
+      g.add(armCrack);
     }
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.06, 6, 30), new THREE.MeshBasicMaterial({ color: 0xff6a1e, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.07, 6, 32), new THREE.MeshBasicMaterial({ color: 0xff6a1e, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.12;
     g.add(ring);
+    // ground glow pool
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(1.9, 24), new THREE.MeshBasicMaterial({ color: 0xff5a12, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = 0.06;
+    g.add(pool);
+    g.userData.parts = { shards, heart, ring, pool };
   }
   return g;
 }
@@ -305,12 +636,104 @@ export const BOSSES = {
   'magma-golem': { name: '용암 골렘', hpMul: 18, dmg: 26, radius: 1.5, xp: 140, gold: 140, height: 3.0 },
 };
 
-let _sharedMat = null;
-export function enemyMaterial() {
-  if (!_sharedMat) {
-    _sharedMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+/* ------------------------------------------------------------ materials -- */
+
+/**
+ * One material per type so each creature family can carry its own surface:
+ * glassy jelly for the slime, wet hide for the goblin, dust-dry bone, matte
+ * volcanic rock. Vertex colours carry the painted gradients, instance colour
+ * carries the hit flash.
+ */
+const matCache = new Map();
+
+export function enemyMaterial(type = 'slime') {
+  let mat = matCache.get(type);
+  if (mat) return mat;
+  switch (type) {
+    case 'slime':
+      mat = new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.72,
+        // the shell must not write depth or it clips the face layer behind it
+        depthWrite: false,
+        shininess: 95,
+        specular: 0xd8ffe4,
+        emissive: 0x1d4a24,
+        side: THREE.FrontSide,
+      });
+      break;
+    case 'goblin':
+      mat = new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        shininess: 26,
+        specular: 0x6a5a3a,
+        emissive: 0x0a1206,
+      });
+      break;
+    case 'bat':
+      mat = new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        shininess: 40,
+        specular: 0xb090e0,
+        emissive: 0x180a24,
+        side: THREE.DoubleSide,
+      });
+      break;
+    case 'skeleton':
+      mat = new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        shininess: 55,
+        specular: 0xffffff,
+        emissive: 0x0a0c14,
+      });
+      break;
+    default:
+      mat = new THREE.MeshPhongMaterial({
+        vertexColors: true,
+        flatShading: true,
+        shininess: 8,
+        specular: 0x2a2030,
+        emissive: 0x1a0804,
+      });
+      break;
   }
-  return _sharedMat;
+  matCache.set(type, mat);
+  return mat;
+}
+
+/** Opaque glowing core that sits inside the translucent slime shell. */
+let _coreGeo = null;
+let _coreMat = null;
+export function slimeCore() {
+  if (!_coreGeo) _coreGeo = slimeCoreGeo();
+  if (!_coreMat) {
+    _coreMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: false,
+      toneMapped: false,
+      side: THREE.FrontSide,
+    });
+  }
+  return { geometry: _coreGeo, material: _coreMat };
+}
+
+/** Self-lit face layer drawn over the jelly (crisp eyes at tiny scale). */
+let _faceGeo = null;
+let _faceMat = null;
+export function slimeFace() {
+  if (!_faceGeo) _faceGeo = slimeFaceGeo();
+  if (!_faceMat) {
+    _faceMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 1,
+      depthWrite: true,
+      toneMapped: false,
+      side: THREE.FrontSide,
+    });
+  }
+  return { geometry: _faceGeo, material: _faceMat };
 }
 
 /** Cached geometry per type (built once). */
@@ -318,4 +741,24 @@ const geoCache = new Map();
 export function enemyGeometry(type) {
   if (!geoCache.has(type)) geoCache.set(type, ENEMY_TYPES[type].geo());
   return geoCache.get(type);
+}
+
+/**
+ * Drop every cached monster asset. Called when an arena is disposed: the
+ * materials and geometries above are shared between arenas, so they must not
+ * outlive the WebGL context that owns them.
+ */
+export function disposeEnemyAssets() {
+  matCache.forEach((m) => m.dispose());
+  matCache.clear();
+  geoCache.forEach((g) => g.dispose());
+  geoCache.clear();
+  _coreGeo?.dispose();
+  _coreGeo = null;
+  _coreMat?.dispose();
+  _coreMat = null;
+  _faceGeo?.dispose();
+  _faceGeo = null;
+  _faceMat?.dispose();
+  _faceMat = null;
 }
