@@ -11,3 +11,13 @@ shots/store/p[1-5]-*.png
 shots/store/s[1-5]-*.png
 shots/store/l1-battle.png
 shots/store/*-opt.png
+
+# Android 서명 키 — 공개 저장소이므로 절대 커밋하지 않는다
+android/keystore.properties
+*.jks
+*.keystore
+*.p12
+
+# Android 빌드 산출물
+dragon-survivor-*.aab
+dragon-survivor-*.apk

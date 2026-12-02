@@ -1,0 +1,14 @@
+{
+  "appId": "com.netgamer.dragonsurvivor",
+  "appName": "드래곤 서바이버",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#07040f",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

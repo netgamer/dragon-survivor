@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">드래곤 서바이버</string>
+    <string name="title_activity_main">드래곤 서바이버</string>
+    <string name="package_name">com.netgamer.dragonsurvivor</string>
+    <string name="custom_url_scheme">com.netgamer.dragonsurvivor</string>
+</resources>

@@ -11,6 +11,7 @@
 ## 바로 플레이
 
 - **라이브**: <https://netgamer.github.io/dragon-survivor/> (GitHub Pages · `gh-pages` 브랜치)
+- **개인정보처리방침**: <https://netgamer.github.io/dragon-survivor/privacy.html>
 - **저장소**: <https://github.com/netgamer/dragon-survivor>
 
 ---
@@ -187,6 +188,67 @@ npm run shots      # shots/ 에 스크린샷 생성
 git push origin main
 git push origin gh-pages
 ```
+
+## Android 앱 (Google Play `.aab` / 원스토어 `.apk`)
+
+같은 `dist/` 웹 번들을 **Capacitor 8** 안드로이드 앱으로 감싸 배포합니다.
+앱 ID `com.netgamer.dragonsurvivor`, 이름 `드래곤 서바이버`, 세로 고정, 전체화면(엣지투엣지).
+웹 버전과 앱인토스 `.ait` 빌드는 그대로 동작하며, 안드로이드 앱에서는 토스 광고 브리지가 없어
+광고가 자동으로 꺼집니다(네트워크 통신도 하지 않습니다).
+
+| 파일 | 용도 |
+|---|---|
+| `capacitor.config.json` | 앱 ID·이름·webDir·색 설정 |
+| `android/` | Capacitor 안드로이드 프로젝트 (Gradle 8.14.3 · AGP 8.13.0 · compile/target SDK 36 · minSdk 24) |
+| `public/privacy.html` | 개인정보처리방침 (스토어 등록용) → <https://netgamer.github.io/dragon-survivor/privacy.html> |
+| `shots/store/play-icon-512.png` | Google Play 앱 아이콘 512×512 |
+| `shots/store/feature-graphic-1024x500.png` | Google Play 그래픽 이미지 1024×500 |
+| `.github/workflows/android-build.yml` | GitHub Actions 서명 빌드 (`.aab` + `.apk`) |
+
+아이콘·스플래시·스토어 이미지 재생성:
+
+```bash
+npm run assets:android     # python3 tools/android-assets.py
+```
+
+### GitHub Actions 로 빌드하기
+
+Java/Android SDK 없이 GitHub 러너에서 서명된 산출물을 만듭니다.
+
+1. Actions → **Android build (.aab + .apk)** → *Run workflow* (versionCode/versionName 입력)
+2. 실행이 끝나면 아티팩트 `dragon-survivor-<versionName>-<versionCode>` 안에
+   `*.aab`, `*.apk`, `SHA256SUMS.txt` 가 들어 있습니다.
+
+```bash
+gh workflow run android-build.yml -f versionCode=2 -f versionName=1.0.1
+gh run download <run-id> -R netgamer/dragon-survivor
+```
+
+### 서명 키 (공개 저장소 주의)
+
+`netgamer/dragon-survivor` 는 공개 저장소이므로 **키스토어 파일과 비밀번호를 커밋하지 않습니다.**
+워크플로는 아래 4개 Secret 이 있으면 그 키로 서명하고, 없으면 실행할 때마다 임시 테스트 키를 만들어
+서명한 뒤 파일명에 `-testkey` 를 붙입니다(스토어 업로드 금지).
+
+| Secret | 값 |
+|---|---|
+| `ANDROID_KEYSTORE_B64` | `release.p12` 를 `base64 -w0` 한 문자열 |
+| `ANDROID_KEYSTORE_PASSWORD` | 키스토어 비밀번호 |
+| `ANDROID_KEY_ALIAS` | `dragonsurvivor` |
+| `ANDROID_KEY_PASSWORD` | 키 비밀번호(키스토어와 동일) |
+
+등록:
+
+```bash
+base64 -w0 release.p12 | gh secret set ANDROID_KEYSTORE_B64 -R netgamer/dragon-survivor
+gh secret set ANDROID_KEYSTORE_PASSWORD -R netgamer/dragon-survivor
+gh secret set ANDROID_KEY_ALIAS -R netgamer/dragon-survivor
+gh secret set ANDROID_KEY_PASSWORD -R netgamer/dragon-survivor
+```
+
+로컬에서 서명 빌드하려면 `android/keystore.properties`(`storeFile=release.p12`,
+`storeType=pkcs12`, `storePassword`, `keyAlias`, `keyPassword`)와 키스토어 파일을 두고
+`cd android && ./gradlew bundleRelease assembleRelease` 를 실행합니다.
 
 ## 구조
 
