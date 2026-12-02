@@ -123,10 +123,12 @@ npm run shots      # shots/ 에 스크린샷 생성
 
 `src/toss/ads.js`가 `loadFullScreenAd` / `showFullScreenAd`를 감싸고 있습니다.
 
-- 광고 그룹 ID는 한 곳에서 관리합니다: 기본값은 테스트용 `ait-ad-test-rewarded-id`, 운영 ID는 빌드 시 환경변수로 교체
+- 광고 그룹 ID는 한 곳에서 관리합니다: 개발 기본값은 테스트용 `ait-ad-test-rewarded-id`, 운영 빌드는 `.env.production`의 `VITE_AIT_REWARDED_AD_ID`를 자동으로 읽습니다 (현재 `ait.v2.live.9690959050234026` = `dragon-survivor-rewarded`).
   ```bash
+  # 운영 ID를 다른 값으로 바꿀 때만 환경변수로 덮어쓰기
   VITE_AIT_REWARDED_AD_ID=<콘솔에서 발급한 보상형 광고 그룹 ID> npm run build:ait
   ```
+- `npm test`는 빌드에 실린 그룹 ID를 `.env.production`(또는 환경변수) 값과 대조합니다.
 - `load → show → 다음 load` 순서로 화면 진입 시 미리 로드합니다(알 뽑기 탭·전투 시작·결과 화면).
 - 광고가 뜨기 전에 사운드를 멈추고(`pauseForAd`), `dismissed`/`failedToShow` 뒤에 복구합니다.
 - 보상은 **`userEarnedReward` 이벤트에서만** 지급합니다. `dismissed`만으로는 지급하지 않습니다.

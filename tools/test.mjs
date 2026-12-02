@@ -1,5 +1,26 @@
 import { chromium } from 'playwright';
+import fs from 'node:fs';
 import { startServer } from './server.mjs';
+
+/**
+ * Ad group ID the current dist/ was built with: an explicit env var wins, then
+ * `.env.production` (which `vite build` loads on its own), else the test ID.
+ */
+function expectedRewardedAdId() {
+  const fromEnv = String(process.env.VITE_AIT_REWARDED_AD_ID || '').trim();
+  if (fromEnv) return fromEnv;
+  for (const file of ['.env.production', '.env.local', '.env']) {
+    try {
+      const text = fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+      const hit = text.match(/^\s*VITE_AIT_REWARDED_AD_ID\s*=\s*(.+?)\s*$/m);
+      if (hit) return hit[1].replace(/^['"]|['"]$/g, '');
+    } catch (_) {
+      /* file may not exist */
+    }
+  }
+  return 'ait-ad-test-rewarded-id';
+}
+const EXPECTED_AD_ID = expectedRewardedAdId();
 
 /**
  * End-to-end suite for the built game (dist/).
@@ -536,7 +557,7 @@ await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · �
   ok(boot.supported === false, `웹 빌드에서 광고 미지원 판정 (supported=${boot.supported})`);
   ok(boot.freePullVisible === false, '웹 빌드에서 무료 뽑기 광고 버튼 숨김');
   ok(boot.reviveVisible === false, '웹 빌드에서 부활 광고 버튼 숨김');
-  ok(boot.groupId === 'ait-ad-test-rewarded-id', `광고 그룹 ID 기본값 (${boot.groupId})`);
+  ok(boot.groupId === EXPECTED_AD_ID, `빌드에 실린 광고 그룹 ID (${boot.groupId} == ${EXPECTED_AD_ID})`);
 
   await page.evaluate(() => window.__dragonSurvivor.setTab('gacha'));
   await page.waitForTimeout(400);

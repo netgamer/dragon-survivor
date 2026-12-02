@@ -4,3 +4,10 @@ node_modules/
 .tools/
 # Apps in Toss bundle — build artifact, regenerate with `npm run build`
 *.ait
+
+# 콘솔 노출 이미지의 원본/중간 산출물 (최종 업로드본만 커밋)
+shots/store/*-raw.png
+shots/store/p[1-5]-*.png
+shots/store/s[1-5]-*.png
+shots/store/l1-battle.png
+shots/store/*-opt.png
