@@ -128,6 +128,42 @@ if (key === 'home') {
   await page.evaluate(() => document.querySelector('#toast')?.classList.remove('show'));
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT}/new-bosses.png` });
+} else if (key === 'balance') {
+  // stage 5, eight monsters chewing on a stationary dragon: the bar must drop
+  await startStage(5);
+  const sim = await page.evaluate(() => {
+    const a = window.__dragonSurvivor.arena;
+    a.timeScale = 0;
+    a.paused = false;
+    a.spawnCd = 1e9;
+    a.enemies.forEach((e) => (e.active = false));
+    for (const b of [...a.bosses]) {
+      a.removeBossBody(b);
+      a.bosses.splice(a.bosses.indexOf(b), 1);
+    }
+    a.maxHp = a.stats.maxHp;
+    a.hp = a.maxHp;
+    a.shield = 0;
+    a.hero.invuln = 0;
+    a.hero.contactCd = 0;
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const e = a.spawnEnemy('goblin', { x: a.hero.x + Math.sin(ang) * 0.55, z: a.hero.z + Math.cos(ang) * 0.55 });
+      if (e) {
+        e.hp = e.maxHp = 1e9;
+        e.speed = 0;
+      }
+    }
+    for (let i = 0; i < 210; i++) a.update(1 / 60);
+    a.paused = true;
+    a.placeCamera();
+    a.renderer.render(a.scene, a.camera);
+    document.querySelector('#toast')?.classList.remove('show');
+    return { hp: Math.round(a.hp), maxHp: Math.round(a.maxHp), lost: Math.round(a.maxHp - a.hp) };
+  });
+  console.log('balance', JSON.stringify(sim));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/stage5-danger.png` });
 } else if (key === 'scale') {
   await startStage(21);
   await cleanArena();
