@@ -949,6 +949,35 @@ await phase('모바일 — 스테이지 5 군중 피해 밸런스 (체력 업그
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
 });
 
+/* ----------------------- 11e. a 30-stage save continues into the endless ladder -- */
+await phase(
+  '모바일 — 기존 30스테이지 저장 하위 호환 · 무제한 이어가기',
+  MOBILE,
+  async ({ page, errors, goto }) => {
+    await goto();
+    const st = await page.evaluate(() => window.__dragonSurvivor.state());
+    ok(st.progress.cleared === 30 && st.stage === 31, `30클리어 저장을 그대로 이어받음 (cleared=${st.progress.cleared}, selected=${st.stage})`);
+    const cards = await page.$$eval('#stageStrip .stage', (els) => els.length);
+    ok(cards >= 34, `31레벨 이후 카드까지 표시 (${cards}개)`);
+    const card31 = await page.evaluate(() => {
+      const el = document.querySelector('#stageStrip .stage[data-stage="31"]');
+      return el ? { disabled: el.disabled, text: el.textContent.replace(/\s+/g, ' ').trim(), title: el.title } : null;
+    });
+    ok(!!card31 && card31.disabled === false, '이어서 31레벨 도전 가능');
+    ok(/×3\.375/.test(card31.text), `31레벨 카드에 거대화 ×3.375 (${card31.text})`);
+    ok(/거대화 ×3\.375/.test(card31.title), `31레벨 툴팁 (${card31.title})`);
+    const s31 = await page.evaluate(() => window.__dragonSurvivor.dev.stageInfo(31));
+    ok(s31.bossKind === 'goblin-king' && Math.abs(s31.bossScale - 3.375) < 1e-6, '31레벨 = 고블린 대왕 ×3.375');
+    ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+  },
+  () => {
+    localStorage.setItem(
+      'dragon-survivor.save.v1',
+      JSON.stringify({ gold: 500, gems: 300, progress: { cleared: 30, selected: 31 }, dragons: [], perms: {} })
+    );
+  }
+);
+
 /* --------------------------------- 12. several bosses alive at the same time -- */
 await phase('모바일 — 다중 보스: 이전 보스가 얼어붙지 않는다', MOBILE, async ({ page, errors, goto }) => {
   await goto();

@@ -96,6 +96,15 @@ if (key === 'home') {
   });
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${OUT}/stage-select-infinite.png` });
+} else if (key === 'home31') {
+  // a save that already cleared the old 30 stages keeps going into the 30s
+  await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    A.dev.clearStage(34);
+    A.dev.selectStage(31);
+  });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${OUT}/stage-select-31.png` });
 } else if (key === 'bosses') {
   await startStage(10);
   await cleanArena();
