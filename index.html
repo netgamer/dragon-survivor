@@ -18,8 +18,8 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%89%3C/text%3E%3C/svg%3E"
     />
-    <script type="module" crossorigin src="./assets/index-rs-JKN6r.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/style-CTHp9x94.css">
+    <script type="module" crossorigin src="./assets/index-WyDp8Ocg.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/style-DJDu8EK0.css">
   </head>
   <body>
     <div id="app">
@@ -52,6 +52,7 @@
               <ul class="statlist" id="heroStats"></ul>
             </div>
           </div>
+          <div class="hero-growth" id="heroGrowth"></div>
 
           <div class="panel skill-panel">
             <div class="panel-head">
@@ -86,9 +87,11 @@
         <!-- --------------------------------------------------------- upgrade -->
         <section class="screen" id="scr-upgrade" data-screen="upgrade" hidden>
           <div class="screen-head">
-            <h2>영구 강화</h2>
-            <p>골드로 드래곤을 영원히 강하게 만드세요. 모든 출격에 적용됩니다.</p>
+            <h2>드래곤 강화</h2>
+            <p>드래곤마다 <b>레벨</b>과 <b>강화</b>가 따로 쌓입니다. 키우고 싶은 드래곤을 골라 골드를 투자하세요.</p>
           </div>
+          <div class="panel up-target" id="upTarget"></div>
+          <div class="up-picker" id="upPicker" role="listbox" aria-label="강화할 드래곤 선택"></div>
           <ul class="uplist" id="upList"></ul>
           <p class="foot-note" id="upNote">골드는 전투에서 획득합니다.</p>
         </section>
