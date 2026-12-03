@@ -23,12 +23,18 @@ import { startServer } from './server.mjs';
  */
 const element = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 'fire';
 const asJson = process.argv.includes('--json');
+// --wave=N: large late-run horde (the 200~320 mob wave a deep run actually
+// reaches) spread evenly over every family; each family's own instance cap
+// silently trims its share. Without it the fixed 72-monster scenario runs, so
+// old and new numbers stay comparable.
+const _waveArg = process.argv.find((a) => a.startsWith('--wave='));
+const WAVE = _waveArg ? Math.max(0, Math.min(340, +_waveArg.split('=')[1] || 0)) : 0;
 const FRAMES = 12;
 
 const { server, url } = await startServer('dist', 0);
 
-async function measure(page) {
-  return page.evaluate(async (frames) => {
+async function measure(page, waveTotal) {
+  return page.evaluate(async ([frames, waveTotal]) => {
     const A = window.__dragonSurvivor;
     const a = A.arena;
     const r = a.renderer;
@@ -47,7 +53,17 @@ async function measure(page) {
       }
     };
     const types = ['slime', 'goblin', 'bat', 'skeleton', 'imp', 'orc', 'wisp', 'gargoyle'];
-    types.forEach((t, i) => ring(t, 9, 2.0 + i * 0.35, 5.5 + i * 0.5));
+    if (waveTotal > 0) {
+      // benchmark-only: stage 1 stops the horde at 117 bodies, a deep run does not
+      if (a.stage) a.stage.maxEnemies = 400;
+      // a deep-run wave: every family at once, filling the visible field
+      const all = [...types, 'knight', 'golem'];
+      const per = Math.floor(waveTotal / all.length);
+      const extra = waveTotal - per * all.length;
+      all.forEach((t, i) => ring(t, per + (i < extra ? 1 : 0), 2.2, 14));
+    } else {
+      types.forEach((t, i) => ring(t, 9, 2.0 + i * 0.35, 5.5 + i * 0.5));
+    }
     a.enemies.forEach((e) => {
       e.active = true;
       e.spawnT = -99;
@@ -87,10 +103,13 @@ async function measure(page) {
     const db = { w: gl.drawingBufferWidth, h: gl.drawingBufferHeight };
     return {
       element: a.stats.element,
+      wave: waveTotal || 'default',
       skillLevel: a.stats.skillLevel,
       enemies: a.enemies.filter((e) => e.active).length,
       dpr: window.devicePixelRatio,
       pixelRatio: r.getPixelRatio(),
+      dprCeiling: a.dprMax != null ? +a.dprMax.toFixed(2) : null,
+      refresh: a.refresh || null,
       buffer: db,
       pixels: db.w * db.h,
       calls: inf.calls,
@@ -105,7 +124,7 @@ async function measure(page) {
       skillFx: a.skillfx.info(),
       diag: { running: a.running, ended: a.ended, time: a.time },
     };
-  }, FRAMES);
+  }, [FRAMES, waveTotal]);
 }
 
 const browser = await chromium.launch();
@@ -136,12 +155,12 @@ try {
   await page.evaluate(() => window.__dragonSurvivor.startBattle());
   await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.2, null, { timeout: 25000 });
   await page.waitForTimeout(300);
-  const res = await measure(page);
+  const res = await measure(page, WAVE);
   res.errors = errors.slice(0, 3);
   if (asJson) console.log(JSON.stringify(res, null, 2));
   else {
-    console.log(`\n[${res.element}] enemies=${res.enemies} skillLv=${res.skillLevel}`);
-    console.log(`buffer=${res.buffer.w}x${res.buffer.h} dpr=${res.dpr} pixelRatio=${res.pixelRatio}`);
+    console.log(`\n[${res.element}]${res.wave !== 'default' ? ` wave=${res.wave}` : ''} enemies=${res.enemies} skillLv=${res.skillLevel}`);
+    console.log(`buffer=${res.buffer.w}x${res.buffer.h} dpr=${res.dpr} pixelRatio=${res.pixelRatio} ceiling=${res.dprCeiling} panel=${res.refresh || '?'}Hz`);
     console.log(
       `calls=${res.calls} triangles=${res.triangles} points=${res.points} geoms=${res.geometries} tex=${res.textures} programs=${res.programs}`
     );

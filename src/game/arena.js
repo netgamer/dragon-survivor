@@ -101,12 +101,16 @@ export class Arena {
         canvas,
         antialias: false,
         alpha: false,
+        stencil: false,
+        depth: true,
         powerPreference: 'high-performance',
       });
-      // Resolution ceiling. 1.5 keeps the small units crisp on a 2~3× phone
-      // screen without paying for every native pixel; `tuneResolution()` in the
-      // frame loop walks it down (to 1.0) when a device cannot hold the budget.
-      this.dprMax = Math.min(window.devicePixelRatio || 1, 1.5);
+      // Resolution: starts at a comfort ceiling of 1.5 (small units stay crisp
+      // on a 2~3× phone without paying for every native pixel). The frame loop
+      // walks it down to 1.0 when the device cannot hold its panel's rate, and
+      // up to the screen's own ratio only while there is real headroom.
+      this.dprHardMax = Math.min(window.devicePixelRatio || 1, 2);
+      this.dprMax = Math.min(this.dprHardMax, 1.5);
       this.dpr = this.dprMax;
       this.renderer.setPixelRatio(this.dpr);
       this.renderer.setClearColor(0x12102a, 1);
@@ -114,6 +118,12 @@ export class Arena {
       this.perfT = 0;
       this.perfFrames = 0;
       this.perfGood = 0;
+      // the display's own rate, learned from the first clean frames so a 120Hz
+      // panel is held to 120Hz instead of a hard-coded 60
+      this.refresh = 60;
+      this.refreshKnown = false;
+      this._rawSamples = null;
+      this._overlayDirty = false;
       this.ok = true;
     } catch (e) {
       this.ok = false;
@@ -294,6 +304,10 @@ export class Arena {
       this.scene.add(mesh);
       this.enemyMeshes[type] = mesh;
     }
+    // typed once: the per-frame instance writer used to allocate Object.keys()
+    // and Object.entries() arrays on every frame
+    this._enemyEntries = Object.entries(this.enemyMeshes);
+    this._typeKeys = Object.keys(this.enemyMeshes);
 
     // glowing core inside the translucent slime shell (own draw call, opaque)
     const core = slimeCore();
@@ -801,11 +815,16 @@ export class Arena {
     this.renderer.compile?.(this.scene, this.camera);
     this.last = performance.now();
     this.running = true;
+    this.perfT = 0;
+    this.perfFrames = 0;
+    this.perfGood = 0;
     const tick = (now) => {
       if (!this.running) return;
       this.raf = requestAnimationFrame(tick);
       const raw = (now - this.last) / 1000;
       this.last = now;
+      this.learnRefresh(raw);
+      // clamp: a tab switch or a GC pause must not teleport the whole horde
       const dt = Math.min(0.05, raw) * this.timeScale;
       if (!this.paused && !this.ended) this.update(dt);
       this.render(dt);
@@ -815,29 +834,68 @@ export class Arena {
   }
 
   /**
-   * Adaptive render resolution: a phone that cannot hold ~45 fps at the current
-   * pixel ratio drops a step (1.5 → 1.35 → … → 1.0) and climbs back only after
-   * two comfortable windows, so a heavy wave does not start an oscillation.
-   * Long frames (tab switch, level-up overlay) are ignored.
+   * Learn the panel's frame interval from the first clean frames (the shader
+   * compile and first-wave jank are skipped): a 120Hz phone then has its
+   * resolution held to a 120Hz budget instead of a 60Hz one.
+   */
+  learnRefresh(raw) {
+    if (this.refreshKnown) return;
+    if (raw <= 0 || raw > 0.04) return;
+    const s = this._rawSamples || (this._rawSamples = []);
+    s.push(raw);
+    if (s.length < 24) return;
+    const sorted = s.slice().sort((a, b) => a - b);
+    const hz = 1 / sorted[sorted.length >> 1];
+    this.refresh = hz > 75 ? 120 : hz > 65 ? 90 : 60;
+    this.refreshKnown = true;
+    this._rawSamples = null;
+  }
+
+  /**
+   * Adaptive render resolution, tuned to the display's own rate.
+   *
+   * A phone that cannot hold its panel rate at the current pixel ratio drops a
+   * step (1.5 → 1.35 → … → 1.0); it climbs back only after three comfortable
+   * windows, so a heavy wave never starts an oscillation. Once pinned at the
+   * comfort ceiling with frames comfortably inside budget, the ceiling itself
+   * rises toward the screen's native ratio, so a calm stretch turns sharp
+   * instead of staying soft. Long frames (tab switch, level-up overlay) are
+   * ignored.
    */
   tuneResolution(raw) {
     if (!this.ok || !this.running || !this.adaptive) return;
     if (raw <= 0 || raw > 0.4) return;
     this.perfT += raw;
     this.perfFrames++;
-    if (this.perfT < 1.1) return;
+    if (this.perfT < 1.0) return;
     const avg = this.perfT / this.perfFrames;
     this.perfT = 0;
     this.perfFrames = 0;
     if (this.paused || this.ended) return;
+    const native = 1 / (this.refresh || 60);
+    // 120Hz panel: aim at ~9.4ms (≈106fps), slide below ~11.8ms (85fps).
+    // 60Hz panel: aim at ~18ms, slide below ~23.6ms (42fps).
+    const raise = native * 1.12;
+    const drop = native * 1.42;
     const cur = this.dpr;
     let next = cur;
-    if (avg > 1 / 42 && cur > 1.001) {
+    if (avg > drop && cur > 1.001) {
       next = Math.max(1, cur - 0.15);
       this.perfGood = 0;
-    } else if (avg < 1 / 57 && cur < this.dprMax - 0.001) {
+    } else if (cur < this.dprMax - 0.001) {
+      if (avg < raise) {
+        this.perfGood++;
+        if (this.perfGood >= 2) next = Math.min(this.dprMax, cur + 0.15);
+      } else {
+        this.perfGood = 0;
+      }
+    } else if (this.dprMax < this.dprHardMax - 0.001 && avg < raise * 0.8) {
+      // comfortably inside budget at the comfort ceiling: sharpen the ceiling
       this.perfGood++;
-      if (this.perfGood >= 2) next = Math.min(this.dprMax, cur + 0.1);
+      if (this.perfGood >= 2) {
+        this.dprMax = Math.min(this.dprHardMax, this.dprMax + 0.25);
+        next = Math.min(this.dprMax, cur + 0.25);
+      }
     } else {
       this.perfGood = 0;
     }
@@ -1512,13 +1570,12 @@ export class Arena {
   updateEnemies(dt) {
     const hx = this.hero.x;
     const hz = this.hero.z;
-    const counts = {};
     for (const e of this.enemies) {
       if (!e.active) continue;
-      counts[e.type] = (counts[e.type] || 0) + 1;
       const dx = hx - e.x;
       const dz = hz - e.z;
-      const d = Math.hypot(dx, dz) || 1;
+      // sqrt instead of hypot: same distance, a fraction of the cost at 300 bodies
+      const d = Math.sqrt(dx * dx + dz * dz) || 1;
       let sp = e.speed;
       if (e.slowT > 0) {
         e.slowT -= dt;
@@ -1581,7 +1638,7 @@ export class Arena {
         const br = boss.radius + e.radius + 0.9;
         const bx = e.x - boss.x;
         const bz = e.z - boss.z;
-        const bd = Math.hypot(bx, bz);
+        const bd = Math.sqrt(bx * bx + bz * bz);
         if (bd > 0.001 && bd < br) {
           const push = (br - bd) * Math.min(0.6, dt * 14);
           e.x += (bx / bd) * push;
@@ -1590,6 +1647,9 @@ export class Arena {
       }
       e.bob += dt * (e.fly ? 9 : 4);
       e.height = e.fly ? Math.sin(e.bob) * 0.12 : 0;
+      // facing is shared by the shell, core and face layers: compute the yaw
+      // once per body here instead of once per instance in the write pass
+      e.yaw = Math.atan2(hx - e.x, hz - e.z);
       if (e.flash > 0) e.flash -= dt;
     }
 
@@ -1597,7 +1657,8 @@ export class Arena {
     // a live wave used to allocate ten arrays plus a map here at 60fps)
     const dummy = _tmpObj;
     const byType = this._typeLists;
-    for (const type of Object.keys(byType)) byType[type].length = 0;
+    const keys = this._typeKeys;
+    for (let k = 0; k < keys.length; k++) byType[keys[k]].length = 0;
     for (const e of this.enemies) {
       if (!e.active) continue;
       const list = byType[e.type];
@@ -1605,14 +1666,21 @@ export class Arena {
     }
     let shadowIdx = 0;
     const maxShadow = this.shadowMesh.instanceMatrix.count;
-    for (const [type, mesh] of Object.entries(this.enemyMeshes)) {
+    const coreCap = this.slimeCoreMesh.instanceMatrix.count;
+    const entries = this._enemyEntries;
+    for (let k = 0; k < entries.length; k++) {
+      const type = entries[k][0];
+      const mesh = entries[k][1];
       const list = byType[type];
-      mesh.count = list.length;
-      if (type === 'slime') {
-        this.slimeCoreMesh.count = Math.min(list.length, this.slimeCoreMesh.instanceMatrix.count);
-        this.slimeFaceMesh.count = Math.min(list.length, this.slimeFaceMesh.instanceMatrix.count);
+      const n = list.length;
+      mesh.count = n;
+      const isSlime = type === 'slime';
+      if (isSlime) {
+        this.slimeCoreMesh.count = n < coreCap ? n : coreCap;
+        this.slimeFaceMesh.count = n < coreCap ? n : coreCap;
       }
-      list.forEach((e, i) => {
+      for (let i = 0; i < n; i++) {
+        const e = list[i];
         // --- pose: every family gets its own bounce so the horde never looks
         // like a single rigid object sliding around
         const b = e.bob;
@@ -1648,7 +1716,7 @@ export class Arena {
         }
         const hover = e.fly ? (0.9 + Math.sin(b) * 0.12) * ENEMY_SCALE : 0;
         dummy.position.set(e.x, hover + lift, e.z);
-        dummy.rotation.set(0, Math.atan2(this.hero.x - e.x, this.hero.z - e.z), roll);
+        dummy.rotation.set(0, e.yaw || 0, roll);
         const sq = e.flash > 0 ? 1.1 : 1;
         const s = e.scale * ENEMY_SCALE;
         dummy.scale.set(s * sq * sxz, (s / sq) * sy, s * sq * sxz);
@@ -1666,9 +1734,9 @@ export class Arena {
         }
 
         // slime core follows the same bounce so the jelly stays coherent
-        if (type === 'slime' && i < this.slimeCoreMesh.count) {
+        if (isSlime && i < this.slimeCoreMesh.instanceMatrix.count) {
           dummy.position.set(e.x, hover + lift, e.z);
-          dummy.rotation.set(0, Math.atan2(this.hero.x - e.x, this.hero.z - e.z), 0);
+          dummy.rotation.set(0, e.yaw || 0, 0);
           dummy.scale.set(s * 0.92 * sxz, s * 0.92 * sy, s * 0.92 * sxz);
           dummy.updateMatrix();
           this.slimeCoreMesh.setMatrixAt(i, dummy.matrix);
@@ -1684,13 +1752,11 @@ export class Arena {
           this.shadowMesh.setMatrixAt(shadowIdx, dummy.matrix);
           shadowIdx++;
         }
-      });
+      }
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      if (type === 'slime') {
-        this.slimeCoreMesh.count = list.length;
+      if (isSlime) {
         this.slimeCoreMesh.instanceMatrix.needsUpdate = true;
-        this.slimeFaceMesh.count = list.length;
         this.slimeFaceMesh.instanceMatrix.needsUpdate = true;
       }
     }
@@ -3364,6 +3430,16 @@ export class Arena {
   renderOverlay(dt) {
     const ctx = this.octx;
     if (!ctx) return;
+    // Idle frames (walking with no numbers, no flash, no stick) skip the
+    // full-screen clear + redraw; the first frame after content ends still
+    // clears it, so nothing is left on the glass.
+    const busy =
+      this.damageNumbers.length > 0 ||
+      !!this.skillFlash ||
+      (this.pointer && this.pointer.active && !this.ended) ||
+      (this.hero && this.hero.hurtFlash > 0);
+    if (!busy && !this._overlayDirty) return;
+    this._overlayDirty = busy;
     const dpr = this.odpr || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, this.vw, this.vh);

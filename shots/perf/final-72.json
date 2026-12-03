@@ -1,0 +1,79 @@
+{
+  "element": "fire",
+  "wave": "default",
+  "skillLevel": 5,
+  "enemies": 75,
+  "dpr": 3,
+  "pixelRatio": 1.35,
+  "dprCeiling": 1.5,
+  "refresh": 60,
+  "buffer": {
+    "w": 526,
+    "h": 1139
+  },
+  "pixels": 599114,
+  "calls": 137,
+  "triangles": 81936,
+  "points": 600,
+  "geometries": 84,
+  "textures": 23,
+  "programs": 27,
+  "cpu": {
+    "mean": 4.57,
+    "p50": 3.8,
+    "worst": 16.5,
+    "n": 12
+  },
+  "fill": {
+    "mean": 0.04,
+    "p50": 0,
+    "worst": 0.1,
+    "n": 12
+  },
+  "total": {
+    "mean": 4.62,
+    "p50": 3.8,
+    "worst": 16.6,
+    "n": 12
+  },
+  "skillFx": {
+    "element": "fire",
+    "casts": 1,
+    "stage": 3,
+    "rigs": 1,
+    "strikes": 0,
+    "decals": 1,
+    "shards": 32,
+    "spikes": 7,
+    "kinds": [
+      "aura"
+    ],
+    "active": [
+      {
+        "kind": "aura",
+        "stage": 3,
+        "level": 5,
+        "evolved": true,
+        "radius": 5.859,
+        "rune": true,
+        "rays": true,
+        "disc": true,
+        "crack": true,
+        "dome": true,
+        "core": true,
+        "awaken": true,
+        "rings": 4,
+        "pillars": 6,
+        "spikes": 7,
+        "shards": 32,
+        "lux": 88
+      }
+    ]
+  },
+  "diag": {
+    "running": true,
+    "ended": false,
+    "time": 0.4775999999970197
+  },
+  "errors": []
+}

@@ -1909,6 +1909,86 @@ for (const [element, egg, kind] of STAGE_FX) {
   });
 }
 
+/* ------------------------------------------------- GPU: instancing & adaptive -- */
+
+await phase('모바일 — 대규모 웨이브 배칭·적응형 해상도', { ...MOBILE, deviceScaleFactor: 3 }, async ({ page, errors, goto }) => {
+  await goto();
+  await page.evaluate(() => window.__dragonSurvivor.startBattle());
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.2, null, { timeout: 25000 });
+
+  // one draw call per monster family: 300 more bodies may not add 30 calls
+  const batch = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    const a = A.arena;
+    a.paused = true;
+    a.render(1 / 60);
+    const low = { calls: a.renderer.info.render.calls, enemies: a.enemies.filter((e) => e.active).length };
+    if (a.stage) a.stage.maxEnemies = 400;
+    const types = ['slime', 'goblin', 'bat', 'skeleton', 'imp', 'orc', 'wisp', 'gargoyle', 'knight', 'golem'];
+    types.forEach((t, ti) => {
+      for (let i = 0; i < 30; i++) {
+        const ang = (i / 30) * Math.PI * 2 + ti * 0.2;
+        const rad = 2.2 + ((i * 7) % 10) * 0.9;
+        A.dev.spawnEnemyAt(t, Math.cos(ang) * rad, Math.sin(ang) * rad);
+      }
+    });
+    a.enemies.forEach((e) => {
+      e.active = true;
+      e.spawnT = -99;
+      e.hp = 1e9;
+    });
+    for (let i = 0; i < 3; i++) a.update(1 / 60);
+    a.render(1 / 60);
+    const info = a.renderer.info;
+    return {
+      low,
+      high: { calls: info.render.calls, enemies: a.enemies.filter((e) => e.active).length, tris: info.render.triangles },
+      families: Object.keys(a.enemyMeshes).length,
+    };
+  });
+  ok(batch.high.enemies >= 300, `대규모 웨이브 300마리 이상 활성 (${batch.low.enemies} → ${batch.high.enemies})`);
+  ok(
+    batch.high.calls - batch.low.calls < 30,
+    `적 ${batch.high.enemies}마리에서도 드로우콜 증가 억제 (${batch.low.calls} → ${batch.high.calls}, +${batch.high.calls - batch.low.calls})`
+  );
+
+  // adaptive resolution follows the panel: 120Hz budget, heavy frames drop it,
+  // calm frames climb it back and eventually sharpen the ceiling itself
+  const adapt = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    const a = A.arena;
+    // stop the live loop so only the frames fed here drive the tuner
+    cancelAnimationFrame(a.raf);
+    a.running = false;
+    a.paused = false;
+    a.ended = false;
+    a.adaptive = true;
+    a.refresh = 120;
+    a.refreshKnown = true;
+    a.dprHardMax = Math.min(window.devicePixelRatio || 1, 2);
+    a.dprMax = Math.min(a.dprHardMax, 1.5);
+    a.dpr = a.dprMax;
+    a.renderer.setPixelRatio(a.dpr);
+    a.resize();
+    const feed = (ms, frames) => {
+      a.running = true;
+      for (let i = 0; i < frames; i++) a.tuneResolution(ms / 1000);
+      a.running = false;
+    };
+    feed(20, 380); // 20ms frames = 50fps, far under a 120Hz budget
+    const dropped = a.dpr;
+    feed(7, 2600); // 7ms frames = 143fps worth of headroom
+    return { dropped, climbed: a.dpr, ceiling: a.dprMax, hard: a.dprHardMax, refresh: a.refresh };
+  });
+  ok(adapt.dropped < 1.5 - 0.001, `120Hz 예산에서 무거운 프레임은 해상도 하향 (1.5 → ${adapt.dropped})`);
+  ok(adapt.climbed > adapt.dropped, `여유가 생기면 해상도 복귀 (${adapt.dropped} → ${adapt.climbed})`);
+  ok(
+    adapt.ceiling > 1.5 + 0.001 || adapt.hard <= 1.5,
+    `여유 지속 시 상한선 자체 상향 (상한 ${adapt.ceiling}, 기기 최대 ${adapt.hard})`
+  );
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
 /* ---------------------------------------------------------------- verdict -- */
 console.log('\n============================');
 if (notes.length) console.log('notes:\n - ' + notes.join('\n - '));
