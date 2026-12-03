@@ -19,7 +19,7 @@ export const PERM_UPGRADES = [
     unit: 0.06,
     max: 25,
     base: 80,
-    growth: 1.26,
+    growth: 1.17,
     desc: (l) => `모든 공격 피해 +${Math.round(l * 6)}%`,
   },
   {
@@ -28,8 +28,8 @@ export const PERM_UPGRADES = [
     icon: '💨',
     unit: 0.04,
     max: 20,
-    base: 120,
-    growth: 1.3,
+    base: 100,
+    growth: 1.2,
     desc: (l) => `기본 공격 속도 +${Math.round(l * 4)}%`,
   },
   {
@@ -38,8 +38,8 @@ export const PERM_UPGRADES = [
     icon: '❤️',
     unit: 0.05,
     max: 25,
-    base: 90,
-    growth: 1.26,
+    base: 80,
+    growth: 1.18,
     desc: (l) => `최대 체력 +${Math.round(l * 5)}%`,
   },
   {
@@ -48,8 +48,8 @@ export const PERM_UPGRADES = [
     icon: '👣',
     unit: 0.03,
     max: 15,
-    base: 140,
-    growth: 1.3,
+    base: 120,
+    growth: 1.2,
     desc: (l) => `이동 속도 +${Math.round(l * 3)}%`,
   },
   {
@@ -58,8 +58,8 @@ export const PERM_UPGRADES = [
     icon: '🧲',
     unit: 0.09,
     max: 15,
-    base: 100,
-    growth: 1.28,
+    base: 90,
+    growth: 1.19,
     desc: (l) => `경험치 자석 범위 +${Math.round(l * 9)}%`,
   },
   {
@@ -68,8 +68,8 @@ export const PERM_UPGRADES = [
     icon: '💰',
     unit: 0.05,
     max: 20,
-    base: 130,
-    growth: 1.3,
+    base: 115,
+    growth: 1.2,
     desc: (l) => `골드 획득 +${Math.round(l * 5)}%`,
   },
   {
@@ -78,8 +78,8 @@ export const PERM_UPGRADES = [
     icon: '✨',
     unit: 0.06,
     max: 20,
-    base: 150,
-    growth: 1.28,
+    base: 130,
+    growth: 1.19,
     desc: (l) => `속성 스킬 피해 +${Math.round(l * 6)}%`,
   },
   {
@@ -88,8 +88,8 @@ export const PERM_UPGRADES = [
     icon: '🌊',
     unit: 0.04,
     max: 12,
-    base: 160,
-    growth: 1.3,
+    base: 140,
+    growth: 1.2,
     desc: (l) => `속성 스킬 범위 +${Math.round(l * 4)}%`,
   },
   {
@@ -98,8 +98,8 @@ export const PERM_UPGRADES = [
     icon: '⏱️',
     unit: 0.03,
     max: 12,
-    base: 180,
-    growth: 1.32,
+    base: 155,
+    growth: 1.21,
     desc: (l) => `속성 스킬 쿨타임 -${Math.round(l * 3)}%`,
   },
 ];
@@ -123,8 +123,8 @@ export function permCost(def, level) {
  * of the same rarity and parts.
  */
 export const DRAGON_LEVEL_MAX = 30;
-const LEVEL_XP_BASE = 120;
-const LEVEL_XP_GROWTH = 1.22;
+const LEVEL_XP_BASE = 100;
+const LEVEL_XP_GROWTH = 1.18;
 /** +1.2% atk / max HP / skill power per level above 1 (Lv.30 → +34.8%). */
 export const LEVEL_STAT_UNIT = 0.012;
 

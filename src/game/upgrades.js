@@ -170,30 +170,49 @@ export function elementSkillCard(elementMeta, skillLevel) {
  * unlocks so the skill evolution is felt too.
  */
 export function rollCards(levels, level, rand = Math.random, count = 3, ctx = {}) {
+  // Every card, including the dragon's element skill and the awakening, is
+  // drawn from the same pool. The awakening only enters the pool at Lv.5, and
+  // the element skill is guaranteed just once (its first Lv.1→2 offer) so the
+  // upgrade path is introduced without eating two of the three slots every
+  // level-up.
   const pool = RUN_UPGRADES.filter((u) => {
     if ((levels[u.id] || 0) >= u.max) return false;
     if (u.minLevel && level < u.minLevel) return false;
     return true;
-  });
+  }).map((u) => (u.id === 'evolve' ? { ...u, weight: 1.7 } : u));
+
   const picked = [];
+  let guaranteedSkill = null;
   if (ctx.elementMeta) {
     const skillLevel = 1 + (levels.skillLv || 0);
-    if (skillLevel < SKILL_LV_MAX) picked.push(elementSkillCard(ctx.elementMeta, skillLevel));
+    if (skillLevel < SKILL_LV_MAX) {
+      const card = { ...elementSkillCard(ctx.elementMeta, skillLevel), weight: 1.9 };
+      pool.push(card);
+      if (!levels.skillLv) guaranteedSkill = card;
+    }
   }
-  const evolve = pool.find((u) => u.id === 'evolve');
-  if (evolve) {
-    picked.push(evolve);
-    pool.splice(pool.indexOf(evolve), 1);
+  if (guaranteedSkill) {
+    picked.push(guaranteedSkill);
+    pool.splice(pool.indexOf(guaranteedSkill), 1);
   }
+
   const rest = pool.slice();
   while (picked.length < count && rest.length) {
-    const i = Math.floor(rand() * rest.length);
-    picked.push(rest.splice(i, 1)[0]);
+    const total = rest.reduce((s, u) => s + (u.weight || 1), 0);
+    let r = rand() * total;
+    let idx = rest.length - 1;
+    for (let i = 0; i < rest.length; i++) {
+      r -= rest[i].weight || 1;
+      if (r <= 0) {
+        idx = i;
+        break;
+      }
+    }
+    picked.push(rest.splice(idx, 1)[0]);
   }
   // never hand out fewer than the pool allows; fill with a repeatable fallback
   while (picked.length < count) picked.push(UPGRADE_BY_ID.gold);
   return picked.slice(0, count);
-
 }
 
 /** XP needed to reach the next level. */

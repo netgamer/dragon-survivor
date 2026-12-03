@@ -47,6 +47,9 @@ body {
 body {
   font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', system-ui,
     -apple-system, 'Malgun Gothic', sans-serif;
+  /* Korean breaks between words, not inside them (no more "강 화"). */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -220,6 +223,14 @@ body.in-battle #app {
 
 .screen[hidden] {
   display: none;
+}
+
+/* Home / gacha lay their blocks out as a flex column. Keep every block at its
+   natural height: without this a flex child with `overflow: hidden` may shrink
+   to zero and the CTA / roulette collapse into a strip on short screens
+   (375×667, 390×844 + Toss capsule). */
+.screen > * {
+  flex: 0 0 auto;
 }
 
 #scr-home,
@@ -610,7 +621,11 @@ body.in-battle #app {
 
 .cta {
   position: relative;
-  display: block;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: none;
+  min-height: 66px;
   width: 100%;
   margin-top: 14px;
   padding: 13px 16px;
@@ -736,11 +751,13 @@ body.in-battle #app {
 .up-desc {
   margin: 2px 0 5px;
   font-size: 10px;
+  line-height: 1.35;
   font-weight: 700;
   color: #b3a8d8;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .up-desc em {
@@ -1071,6 +1088,8 @@ body.in-battle #app {
 .roulette {
   position: relative;
   height: calc(var(--card-h) + 46px);
+  min-height: calc(var(--card-h) + 46px);
+  flex: none;
   margin: 2px 0 6px;
   perspective: 950px;
   perspective-origin: 50% 50%;
@@ -2259,10 +2278,12 @@ body.in-battle #app {
   transition: width 0.2s ease;
 }
 
+/* The hint sits above the element-skill chip (bottom 22px + its 30px height)
+   so the two never overlap during the first seconds of a battle. */
 .joy-hint {
   position: absolute;
   left: 50%;
-  bottom: calc(30px + var(--safe-b));
+  bottom: calc(80px + var(--safe-b));
   transform: translateX(-50%);
   padding: 7px 14px;
   border-radius: 999px;
@@ -2674,6 +2695,13 @@ body.in-battle #app {
   animation: eggBob 3.4s ease-in-out infinite;
 }
 
+/* Egg art is RGB on a near-black square. An oval soft mask melts those square
+   corners into the purple hatch backdrop instead of showing a black box. */
+#hatchEggImg {
+  -webkit-mask-image: radial-gradient(ellipse 40% 39% at 50% 50%, #000 46%, rgba(0, 0, 0, 0.7) 68%, transparent 96%);
+  mask-image: radial-gradient(ellipse 40% 39% at 50% 50%, #000 46%, rgba(0, 0, 0, 0.7) 68%, transparent 96%);
+}
+
 @keyframes eggBob {
   0%,
   100% {
@@ -2890,14 +2918,66 @@ body.in-battle #app {
 }
 
 .detail-box {
+  position: relative;
   width: min(400px, 100%);
-  max-height: calc(100dvh - 28px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* only the middle scrolls: the action buttons below stay on screen */
+.detail-scroll {
+  min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
 }
 
-.detail-box::-webkit-scrollbar {
+.detail-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* compact art so the stats, skill and both buttons fit without scrolling on
+   375×667 / 390×844 */
+.detail-box .dc {
+  max-width: 260px;
+  margin: 0 auto;
+}
+
+.detail-box .dc-art {
+  aspect-ratio: 16 / 11;
+}
+
+.detail-box .dc-art img,
+.detail-box .dc-canvas {
+  object-fit: contain;
+}
+
+.detail-actions {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.detail-actions .btn {
+  margin-top: 0;
+}
+
+.detail-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 8;
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
+  background: rgba(10, 5, 22, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.detail-box .btn {
+  margin-top: 0;
 }
 
 .detail-stats {
@@ -2913,8 +2993,19 @@ body.in-battle #app {
   margin-top: 8px;
 }
 
-.detail-box .btn {
-  margin-top: 8px;
+/* "더 보기" for the dex pager */
+.dex-more {
+  grid-column: 1 / -1;
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #d9ceff;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  cursor: pointer;
 }
 
 /* ------------------------------------------------------------------ toast */
@@ -3010,6 +3101,15 @@ body.in-battle #app {
   .cta {
     margin-top: 10px;
     padding: 11px 14px;
+  }
+}
+
+/* 375px wide phones: keep the brand line on one row next to the wallet. */
+@media (max-width: 400px) {
+  .brand-text p {
+    font-size: 7px;
+    letter-spacing: 0.07em;
+    white-space: nowrap;
   }
 }
 

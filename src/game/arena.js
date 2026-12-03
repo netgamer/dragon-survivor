@@ -1268,7 +1268,7 @@ export class Arena {
     this.dmgDone += dmg;
     const crit = !!opts.crit || dmg > this.stats.atk * 1.6;
     const hy = (e.fly ? 1.6 : 1.0) + (e.height || 0) * 0.5;
-    this.addDamageNumber(e.x, hy, e.z, Math.round(dmg), crit, e.flashEl);
+    this.addDamageNumber(e.x, hy, e.z, Math.round(dmg), crit, e.flashEl, e);
     if (this.rng() < 0.5) this.spark(e.x, hy, e.z, opts.element, crit ? 6 : 3);
     // impact pop: a quick element-coloured flare on the struck body
     const col = ELEMENTS[e.flashEl]?.color || '#ffffff';
@@ -1499,6 +1499,8 @@ export class Arena {
       touchCd: 0,
       bob: this.rng() * TAU,
       telegraph: null,
+      tag: null,
+      key: `${kind}#${(this.bossesSpawned || 0) + 1}`,
     };
     this.bosses.push(b);
     this.bossesSpawned = (this.bossesSpawned || 0) + 1;
@@ -1875,6 +1877,38 @@ export class Arena {
     for (const b of [...this.bosses]) {
       if (!b.alive) continue;
       this.updateBoss(b, dt);
+    }
+    this.separateBosses();
+  }
+
+  /**
+   * Bosses never share the same ground either: without this three bosses stack
+   * on the same spot and the rear ones' wind-up and motion are hidden.
+   */
+  separateBosses() {
+    const list = this.bosses.filter((b) => b.alive);
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i];
+        const c = list[j];
+        const minD = (a.radius + c.radius) * 0.95;
+        let dx = c.x - a.x;
+        let dz = c.z - a.z;
+        let dd = Math.hypot(dx, dz);
+        if (dd >= minD) continue;
+        if (dd < 0.001) {
+          dx = Math.sin(i * 2.1 + 0.7);
+          dz = Math.cos(j * 1.7 + 0.4);
+          dd = Math.hypot(dx, dz) || 1;
+        }
+        const push = (minD - dd) * 0.5;
+        const ux = dx / dd;
+        const uz = dz / dd;
+        a.x -= ux * push;
+        a.z -= uz * push;
+        c.x += ux * push;
+        c.z += uz * push;
+      }
     }
   }
 
@@ -3161,10 +3195,27 @@ export class Arena {
 
   /* --------------------------------------------------------------- end -- */
 
-  addDamageNumber(x, y, z, value, crit, element) {
-    // 24 floating numbers is all a phone screen can read at once; more only
-    // costs text draws (stroke + fill each) in the 2D overlay
-    if (this.damageNumbers.length > 24) this.damageNumbers.shift();
+  addDamageNumber(x, y, z, value, crit, element, src = null) {
+    // A body hit several times inside 0.2s shows one summed number instead of
+    // a stack that hides the enemy it is about.
+    if (src && this.damageNumbers.length) {
+      for (let i = this.damageNumbers.length - 1; i >= 0; i--) {
+        const d = this.damageNumbers[i];
+        if (d.src === src && d.t < 0.2) {
+          d.value += value;
+          d.crit = d.crit || !!crit;
+          d.t = 0;
+          d.x = x;
+          d.y = y;
+          d.z = z;
+          return;
+        }
+      }
+    }
+    // 12 small numbers is all a phone screen can read at once; more only
+    // costs text draws (stroke + fill each) in the 2D overlay and covers the
+    // dragon and the horde
+    if (this.damageNumbers.length >= 12) this.damageNumbers.shift();
     // small scatter so simultaneous hits on the same body stay legible
     this.damageNumbers.push({
       x: x + (this.rng() - 0.5) * 0.55,
@@ -3173,6 +3224,7 @@ export class Arena {
       value,
       crit,
       el: element || this.stats.element,
+      src,
       t: 0,
       life: crit ? 0.95 : 0.78,
       vx: (this.rng() - 0.5) * 0.7,
@@ -3241,10 +3293,12 @@ export class Arena {
   }
 
   hudState() {
-    // nearest first so the most relevant boss sits at the top of the stack
+    // Spawn order, not distance: the bars keep their place when bosses cross
+    // each other, so the HUD is never rewritten mid-fight.
     const bosses = this.bosses
       .filter((b) => b.alive)
       .map((b) => ({
+        key: b.key || b.kind,
         kind: b.kind,
         name: b.name,
         hp: Math.max(0, b.hp),
@@ -3252,8 +3306,7 @@ export class Arena {
         hpPct: Math.max(0, b.hp / b.maxHp),
         dist: Math.hypot(b.x - this.hero.x, b.z - this.hero.z),
         state: b.state,
-      }))
-      .sort((a, b) => a.dist - b.dist);
+      }));
     return {
       hp: this.hp,
       maxHp: this.maxHp,
@@ -3354,9 +3407,9 @@ export class Arena {
       // a point exactly on the camera plane projects to non-finite values
       if (!Number.isFinite(sx) || !Number.isFinite(sy)) continue;
       const alpha = k < 0.62 ? 1 : 1 - (k - 0.62) / 0.38;
-      const punch = d.crit ? 1 + 0.9 * Math.exp(-d.t * 18) : 1 + 0.45 * Math.exp(-d.t * 22);
-      const rawSize = (d.crit ? 26 : 17) * punch * (1 - k * 0.2);
-      const size = Number.isFinite(rawSize) && rawSize > 4 ? rawSize : 16;
+      const punch = d.crit ? 1 + 0.55 * Math.exp(-d.t * 18) : 1 + 0.3 * Math.exp(-d.t * 22);
+      const rawSize = (d.crit ? 18 : 12) * punch * (1 - k * 0.2);
+      const size = Number.isFinite(rawSize) && rawSize > 4 ? rawSize : 12;
       const el = ELEMENTS[d.el] || ELEMENTS.white;
       const base = d.crit ? '#ffd35c' : el?.color || '#ffffff';
       const text = `${d.value}`;

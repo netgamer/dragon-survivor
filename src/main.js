@@ -78,6 +78,8 @@ const el = {
   oddsLine: $('#oddsLine'),
   pull1: $('#pull1'),
   pull5: $('#pull5'),
+  pull1Cost: $('#pull1Cost'),
+  pull5Cost: $('#pull5Cost'),
   adPull1: $('#adPull1'),
   gachaHint: $('#gachaHint'),
   recentStrip: $('#recentStrip'),
@@ -184,6 +186,7 @@ function toast(msg, ms = 1800) {
 function updateWallet() {
   el.goldNum.textContent = fmtNum(meta.gold);
   el.gemNum.textContent = fmtNum(meta.gems);
+  updatePullLabels();
 }
 
 function setTab(next) {
@@ -520,7 +523,7 @@ function renderUpgrades() {
           <b>${def.name}</b>
           <span class="up-lv">Lv.${lv}<i>/${def.max}</i></span>
         </div>
-        <p class="up-desc">${def.desc(lv)}${lv < def.max ? ` <em>→ ${def.desc(lv + 1)}</em>` : ''}</p>
+        <p class="up-desc">${def.desc(lv)}${lv < def.max ? ` <em>→ +${Math.round(def.unit * 100)}%p</em>` : ''}</p>
         <div class="up-dots">${Array.from({ length: def.max })
           .map((_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`)
           .join('')}</div>
@@ -551,23 +554,40 @@ function nextEgg() {
   return pickEgg();
 }
 
+const PULL_COST = {
+  1: { gems: 100, gold: 900 },
+  5: { gems: 450, gold: 4000 },
+};
+
+/**
+ * The price a press actually charges right now: gems while they cover it,
+ * otherwise the gold fallback is printed on the button, so gold never leaves
+ * the wallet unannounced (QA R3).
+ */
 function pullCostMessage(count) {
-  if (count === 1) return '💎 100 (또는 💰 900)';
-  return '💎 450 (또는 💰 4,000)';
+  const c = PULL_COST[count] || PULL_COST[1];
+  if (meta.gems >= c.gems) return `💎 ${fmtNum(c.gems)}`;
+  if (meta.gold >= c.gold) return `💰 ${fmtNum(c.gold)} · 젬 대신`;
+  return `💎 ${fmtNum(c.gems)} · 부족`;
+}
+
+function updatePullLabels() {
+  if (el.pull1Cost) el.pull1Cost.textContent = pullCostMessage(1);
+  if (el.pull5Cost) el.pull5Cost.textContent = pullCostMessage(5);
 }
 
 function payForPull(count) {
-  const gemCost = count === 1 ? 100 : 450;
-  const goldCost = count === 1 ? 900 : 4000;
-  if (meta.gems >= gemCost) {
-    meta.spend(0, gemCost);
+  const c = PULL_COST[count] || PULL_COST[1];
+  if (meta.gems >= c.gems) {
+    meta.spend(0, c.gems);
     return true;
   }
-  if (meta.gold >= goldCost) {
-    meta.spend(goldCost, 0);
+  if (meta.gold >= c.gold) {
+    meta.spend(c.gold, 0);
+    toast(`젬이 모자라 골드 ${fmtNum(c.gold)}으로 뽑았어요`, 2400);
     return true;
   }
-  toast(`젬이 부족해요 · 💎 ${gemCost} 또는 💰 ${goldCost.toLocaleString()} 필요`);
+  toast(`젬이 부족해요 · 💎 ${fmtNum(c.gems)} 또는 💰 ${fmtNum(c.gold)} 필요`);
   return false;
 }
 
@@ -797,13 +817,20 @@ function renderRecent() {
 
 /* ------------------------------------------------------------------- dex -- */
 
+/** How many dex cards are on screen; "더 보기" grows this (no 48-dragon cap). */
+const DEX_PAGE = 60;
+let dexShown = DEX_PAGE;
+
 function renderDex() {
   const list = meta.dragons;
   el.dragonEmpty.hidden = list.length > 0;
   el.dexSummary.textContent = `부화 ${list.length}마리 · 6파츠 조합 · 80% 속성 친화`;
-  el.dragonGrid.innerHTML = list
-    .slice(0, 48)
-    .map((d) => {
+  const shown = Math.min(list.length, Math.max(DEX_PAGE, dexShown));
+  const rest = list.length - shown;
+  el.dragonGrid.innerHTML =
+    list
+      .slice(0, shown)
+      .map((d) => {
       const rar = RARITY[d.rarity];
       const active = d.id === meta.activeId;
       const g = dragonLevelInfo(d);
@@ -818,7 +845,10 @@ function renderDex() {
         ${active ? '<span class="dg-active">출격 중</span>' : ''}
       </button>`;
     })
-    .join('');
+      .join('') +
+    (rest > 0
+      ? `<button class="dex-more" type="button" data-dex-more="1">더 보기 · 남은 ${rest}마리</button>`
+      : '');
 
   const byId = new Map(list.map((d) => [d.id, d]));
   const imgs = [...el.dragonGrid.querySelectorAll('img[data-thumb]')];
@@ -843,23 +873,28 @@ function openDetail(id) {
   const active = meta.activeId === dragon.id;
   stopAuras(el.detailBox);
   el.detailBox.innerHTML = `
-    ${dragonCardMarkup(dragon)}
-    ${growthMarkup(dragon)}
-    <div class="detail-stats">
-      <ul class="statlist">${statRows(stats)}</ul>
+    <button class="icon-btn detail-close" type="button" id="detailClose" aria-label="상세 닫기">✕</button>
+    <div class="detail-scroll">
+      ${dragonCardMarkup(dragon)}
+      ${growthMarkup(dragon)}
+      <div class="detail-stats">
+        <ul class="statlist">${statRows(stats)}</ul>
+      </div>
+      <div class="panel detail-skill">
+        <div class="panel-head"><h3>⚡ ${element.skillName}</h3><span class="panel-tag">${element.ko}</span></div>
+        <p class="skill-desc">${element.basicDesc} ${element.skillDesc}</p>
+      </div>
     </div>
-    <div class="panel detail-skill">
-      <div class="panel-head"><h3>⚡ ${element.skillName}</h3><span class="panel-tag">${element.ko}</span></div>
-      <p class="skill-desc">${element.basicDesc} ${element.skillDesc}</p>
-    </div>
-    <button class="btn btn-primary" type="button" id="detailEquip" ${active ? 'disabled' : ''}>
-      <span class="btn-label">${active ? '출격 중인 드래곤' : '출격 드래곤으로 설정'}</span>
-    </button>
-    <button class="btn btn-ghost wide" type="button" id="detailUpgrade">
-      <span class="btn-label">이 드래곤 강화하기</span>
-      <span class="btn-sub">Lv.${stats.level} · 강화 +${meta.upgradeTotal(dragon.id)}</span>
-    </button>
-    <button class="btn btn-ghost wide" type="button" id="detailClose"><span class="btn-label">닫기</span></button>`;
+    <div class="detail-actions">
+      <button class="btn btn-primary" type="button" id="detailEquip" ${active ? 'disabled' : ''}>
+        <span class="btn-label">${active ? '출격 중인 드래곤' : '출격시키기'}</span>
+        <span class="btn-sub">${active ? '지금 이 드래곤이 싸우는 중' : '이 드래곤으로 전장에'}</span>
+      </button>
+      <button class="btn btn-ghost" type="button" id="detailUpgrade">
+        <span class="btn-label">이 드래곤 강화하기</span>
+        <span class="btn-sub">Lv.${stats.level} · 강화 +${meta.upgradeTotal(dragon.id)}</span>
+      </button>
+    </div>`;
   paintCards(el.detailBox);
   el.detail.classList.add('open');
   el.detail.setAttribute('aria-hidden', 'false');
@@ -943,6 +978,7 @@ function startBattle() {
   updateHud(a.hudState());
   a.start();
   battleActive = true;
+  armBattleHistory();
   el.luCards.innerHTML = '';
   el.levelup.classList.remove('open');
   el.pauseMenu.classList.remove('open');
@@ -954,6 +990,7 @@ function startBattle() {
 
 function leaveBattle() {
   battleActive = false;
+  disarmBattleHistory();
   el.battle.hidden = true;
   el.battle.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('in-battle');
@@ -995,7 +1032,7 @@ function updateHud(s) {
     }
   }
   const bossOn = s.bosses && s.bosses.length > 0;
-  const sig = bossOn ? s.bosses.map((b) => `${b.kind}:${b.name}`).join('|') : '';
+  const sig = bossOn ? s.bosses.map((b) => `${b.key || b.kind}:${b.name}`).join('|') : '';
   if (sig !== lastBossSig) {
     lastBossSig = sig;
     el.bossGroup.hidden = !bossOn;
@@ -1161,12 +1198,23 @@ async function reviveWithAd() {
 /** Reward earned: drop the result modal and put the dragon back on the field. */
 function applyRevive() {
   if (!pendingResult) return false;
+  // Only clear the pending result once the arena really came back: if the
+  // revive fails the rewards must still be settled, not silently dropped.
+  if (!arena || !arena.revive()) {
+    const res = pendingResult;
+    settlePendingResult();
+    paintResult(res);
+    el.result.classList.add('open');
+    el.result.setAttribute('aria-hidden', 'false');
+    if (el.reviveAdBtn) el.reviveAdBtn.hidden = true;
+    toast('부활하지 못했지만 보상은 정산했어요', 2400);
+    return false;
+  }
   pendingResult = null;
   runReviveUsed = true;
   if (el.reviveAdBtn) el.reviveAdBtn.hidden = true;
   el.result.classList.remove('open');
   el.result.setAttribute('aria-hidden', 'true');
-  if (!arena || !arena.revive()) return false;
   battleActive = true;
   updateHud(arena.hudState());
   toast('부활했습니다! 잠시 무적이에요', 2400);
@@ -1249,6 +1297,11 @@ if (el.reviveAdBtn) el.reviveAdBtn.addEventListener('click', reviveWithAd);
 el.hatchCue.addEventListener('click', openHatch);
 
 el.dragonGrid.addEventListener('click', (e) => {
+  if (e.target.closest('[data-dex-more]')) {
+    dexShown += DEX_PAGE;
+    renderDex();
+    return;
+  }
   const b = e.target.closest('.dg');
   if (b) openDetail(b.dataset.id);
 });
@@ -1284,6 +1337,79 @@ el.equipNew.addEventListener('click', () => {
   renderDex();
 });
 el.revealClose.addEventListener('click', closeHatch);
+
+/* ------------------------------------------------- hardware back button -- */
+
+/**
+ * Android / web back must not close the mini app mid-run (QA R6). One history
+ * entry is pushed when a battle starts; a back press pops it and opens the
+ * pause menu instead. Resuming re-arms it, so the next back pauses again.
+ */
+let battleHistoryArmed = false;
+
+function armBattleHistory() {
+  if (battleHistoryArmed) return;
+  try {
+    history.pushState({ dsBattle: true }, '');
+    battleHistoryArmed = true;
+  } catch (_) {
+    /* history unavailable: nothing to arm */
+  }
+}
+
+function disarmBattleHistory() {
+  if (!battleHistoryArmed) return;
+  battleHistoryArmed = false;
+  try {
+    history.back();
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+function pauseFromBack() {
+  if (!arena || arena.ended || !battleActive) return;
+  arena.paused = true;
+  const s = arena.hudState();
+  el.pauseStats.innerHTML = `<span>⏱ ${fmtTime(s.time)}</span><span>🌊 웨이브 ${s.wave}</span><span>☠ ${s.kills}</span><span>Lv.${s.level}</span>`;
+  el.pauseMenu.classList.add('open');
+}
+
+window.addEventListener('popstate', () => {
+  if (!battleActive) {
+    battleHistoryArmed = false;
+    return;
+  }
+  battleHistoryArmed = false;
+  if (el.hatch.classList.contains('open')) return closeHatch();
+  if (el.detail.classList.contains('open')) return closeDetail();
+  if (el.result.classList.contains('open')) {
+    // the run is already over: back closes the result and returns home
+    settlePendingResult();
+    el.result.classList.remove('open');
+    el.result.setAttribute('aria-hidden', 'true');
+    leaveBattle();
+    setTab('home');
+    return;
+  }
+  if (el.levelup.classList.contains('open')) {
+    // a forced level-up pick stays on screen; keep the run protected
+    armBattleHistory();
+    return;
+  }
+  if (el.pauseMenu.classList.contains('open')) {
+    // back on the pause menu = 계속하기
+    el.pauseMenu.classList.remove('open');
+    if (arena && !arena.ended) {
+      arena.paused = false;
+      arena.last = performance.now();
+    }
+    armBattleHistory();
+    return;
+  }
+  pauseFromBack();
+  armBattleHistory();
+});
 
 /* battle events */
 el.pauseBtn.addEventListener('click', () => {
