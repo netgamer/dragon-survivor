@@ -45,7 +45,9 @@ export function buildTerrain({ renderer, scene, rng = Math.random }) {
   const floorGeo = new THREE.PlaneGeometry(160, 160);
   const floorTex = groundTextures(aniso);
   // normal-mapped stone: the key light sculpts the plates and joints instead of
-  // relying on painted-on shadows alone
+  // relying on painted-on shadows alone. (A cheaper Lambert floor was measured
+  // too: it saves little on a real GPU — the floor is one lit pass, not
+  // overdraw — and flattens the stage mood, so the Phong look stays.)
   const floorMat = new THREE.MeshPhongMaterial({
     map: floorTex.map,
     normalMap: floorTex.normalMap,
@@ -264,8 +266,9 @@ export function buildTerrain({ renderer, scene, rng = Math.random }) {
 
   // ground fog: flat, camera-facing quads that hug the floor and drift. Flat
   // (not billboarded) so the overhead camera sees a soft sheet of haze instead
-  // of glowing dots.
-  const MIST = 20;
+  // of glowing dots. Twelve large additive quads already read as a sheet; more
+  // only stacked overdraw on the whole screen.
+  const MIST = 12;
   const mistGeo = new THREE.PlaneGeometry(1, 1);
   const mistMat = new THREE.MeshBasicMaterial({
     map: dotTex,
@@ -301,7 +304,7 @@ export function buildTerrain({ renderer, scene, rng = Math.random }) {
 
   /* -------------------------------------------------------------- dust -- */
 
-  const dustCount = 150;
+  const dustCount = 110;
   const dustPos = new Float32Array(dustCount * 3);
   const dustCol = new Float32Array(dustCount * 3);
   const dustVel = new Float32Array(dustCount * 3);

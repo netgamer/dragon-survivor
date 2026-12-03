@@ -51,6 +51,11 @@ const dist2 = (ax, az, bx, bz) => {
 
 const MAX_ENEMIES = 340;
 
+// per-frame scratch: the update loop used to build these objects on every
+// frame (GC churn shows up as periodic hitches on a phone)
+const _tmpObj = new THREE.Object3D();
+const _ndc = new THREE.Vector3();
+
 /** Basic attack behaviour per element. */
 const BASIC = {
   fire: { speed: 13, radius: 0.34, color: 0xff7a2e, pierce: 1, dmg: 1.0, burn: 1 },
@@ -78,6 +83,8 @@ export class Arena {
     this.onEvent = opts.onEvent || (() => {});
     this.timeScale = 1;
     this.ok = false;
+    /** false pins the resolution (benchmarks / a forced low-end mode). */
+    this.adaptive = opts.adaptive !== false;
     this.raf = 0;
     this.last = 0;
     this.hudT = 0;
@@ -96,9 +103,17 @@ export class Arena {
         alpha: false,
         powerPreference: 'high-performance',
       });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      // Resolution ceiling. 1.5 keeps the small units crisp on a 2~3× phone
+      // screen without paying for every native pixel; `tuneResolution()` in the
+      // frame loop walks it down (to 1.0) when a device cannot hold the budget.
+      this.dprMax = Math.min(window.devicePixelRatio || 1, 1.5);
+      this.dpr = this.dprMax;
+      this.renderer.setPixelRatio(this.dpr);
       this.renderer.setClearColor(0x12102a, 1);
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.perfT = 0;
+      this.perfFrames = 0;
+      this.perfGood = 0;
       this.ok = true;
     } catch (e) {
       this.ok = false;
@@ -497,6 +512,10 @@ export class Arena {
     // ground warning shapes for boss skills
     this.telegraph = new TelegraphField(this.scene, { slots: 10 });
 
+    // per-type enemy buckets, reused by updateEnemies every frame
+    this._typeLists = {};
+    for (const type of Object.keys(this.enemyMeshes)) this._typeLists[type] = [];
+
     // bosses — more than one can be alive when a later one arrives
     this.bosses = [];
   }
@@ -582,7 +601,9 @@ export class Arena {
     const pitch = (CAM_PITCH * Math.PI) / 180;
     this.camOffset.set(0, Math.sin(pitch) * D, Math.cos(pitch) * D);
     this.camera.updateProjectionMatrix();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // the 2D HUD canvas is drawn over every pixel of the screen too, so its
+    // backing store is held to the same ceiling as the 3D buffer
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.overlay.width = Math.round(w * dpr);
     this.overlay.height = Math.round(h * dpr);
     this.overlay.style.width = `${w}px`;
@@ -590,15 +611,11 @@ export class Arena {
     this.vw = w;
     this.vh = h;
     this.odpr = dpr;
-    // screen vignette (cached here, painted every frame in renderOverlay)
-    const oc = this.octx;
-    if (oc) {
-      const vg = oc.createRadialGradient(w / 2, h * 0.46, Math.min(w, h) * 0.34, w / 2, h * 0.5, Math.max(w, h) * 0.74);
-      vg.addColorStop(0, 'rgba(4,2,12,0)');
-      vg.addColorStop(0.68, 'rgba(4,2,12,0.18)');
-      vg.addColorStop(1, 'rgba(3,1,10,0.72)');
-      this._vignette = vg;
-    }
+    // skill-cast screen bloom: the radial gradient is built once per viewport
+    // and only its opacity changes per frame (creating it every frame was the
+    // most expensive single call in the overlay)
+    this._flashColor = this.stats?.elementMeta?.color || '#ffffff';
+    this._flashGrad = null;
     this.placeCamera();
   }
 
@@ -624,7 +641,7 @@ export class Arena {
     let maxX = -Infinity;
     let minZ = Infinity;
     let maxZ = -Infinity;
-    const v = new THREE.Vector3();
+    const v = _ndc;
     for (let i = 0; i < 9; i++) {
       v.set((i % 3) - 1, Math.floor(i / 3) - 1, 0.5).unproject(cam);
       const dy = v.y - p.y;
@@ -792,8 +809,45 @@ export class Arena {
       const dt = Math.min(0.05, raw) * this.timeScale;
       if (!this.paused && !this.ended) this.update(dt);
       this.render(dt);
+      this.tuneResolution(raw);
     };
     this.raf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * Adaptive render resolution: a phone that cannot hold ~45 fps at the current
+   * pixel ratio drops a step (1.5 → 1.35 → … → 1.0) and climbs back only after
+   * two comfortable windows, so a heavy wave does not start an oscillation.
+   * Long frames (tab switch, level-up overlay) are ignored.
+   */
+  tuneResolution(raw) {
+    if (!this.ok || !this.running || !this.adaptive) return;
+    if (raw <= 0 || raw > 0.4) return;
+    this.perfT += raw;
+    this.perfFrames++;
+    if (this.perfT < 1.1) return;
+    const avg = this.perfT / this.perfFrames;
+    this.perfT = 0;
+    this.perfFrames = 0;
+    if (this.paused || this.ended) return;
+    const cur = this.dpr;
+    let next = cur;
+    if (avg > 1 / 42 && cur > 1.001) {
+      next = Math.max(1, cur - 0.15);
+      this.perfGood = 0;
+    } else if (avg < 1 / 57 && cur < this.dprMax - 0.001) {
+      this.perfGood++;
+      if (this.perfGood >= 2) next = Math.min(this.dprMax, cur + 0.1);
+    } else {
+      this.perfGood = 0;
+    }
+    if (Math.abs(next - cur) > 0.001) {
+      this.dpr = next;
+      this.perfGood = 0;
+      this.renderer.setPixelRatio(next);
+      this.resize();
+      this.onEvent?.('resolution', { dpr: +next.toFixed(2) });
+    }
   }
 
   stop() {
@@ -1537,18 +1591,20 @@ export class Arena {
       if (e.flash > 0) e.flash -= dt;
     }
 
-    // write instanced matrices
-    const dummy = new THREE.Object3D();
-    const byType = {};
-    for (const type of Object.keys(this.enemyMeshes)) byType[type] = [];
+    // write instanced matrices (the per-type buckets are reused every frame:
+    // a live wave used to allocate ten arrays plus a map here at 60fps)
+    const dummy = _tmpObj;
+    const byType = this._typeLists;
+    for (const type of Object.keys(byType)) byType[type].length = 0;
     for (const e of this.enemies) {
-      if (!e.active || !byType[e.type]) continue;
-      byType[e.type].push(e);
+      if (!e.active) continue;
+      const list = byType[e.type];
+      if (list && list.length < ENEMY_TYPES[e.type].cap) list.push(e);
     }
     let shadowIdx = 0;
     const maxShadow = this.shadowMesh.instanceMatrix.count;
     for (const [type, mesh] of Object.entries(this.enemyMeshes)) {
-      const list = byType[type].slice(0, ENEMY_TYPES[type].cap);
+      const list = byType[type];
       mesh.count = list.length;
       if (type === 'slime') {
         this.slimeCoreMesh.count = Math.min(list.length, this.slimeCoreMesh.instanceMatrix.count);
@@ -1678,8 +1734,12 @@ export class Arena {
   /* --------------------------------------------------------- projectiles -- */
 
   updateProjectiles(dt) {
-    const next = [];
-    for (const p of this.projectiles) {
+    // double-buffered list: the old array becomes next frame's scratch, so a
+    // live round never allocates an array (and never clears the list it reads)
+    const next = this._projNext || (this._projNext = []);
+    const live = this.projectiles;
+    next.length = 0;
+    for (const p of live) {
       p.life -= dt;
       if (p.life <= 0) continue;
       if (p.homing) {
@@ -1757,9 +1817,10 @@ export class Arena {
       if (p.life > 0) next.push(p);
     }
     this.projectiles = next;
+    this._projNext = live;
 
     // draw: white-hot elongated core + billboard glow shell
-    const dummy = new THREE.Object3D();
+    const dummy = _tmpObj;
     const q = this.camera.quaternion;
     const n = Math.min(this.projectiles.length, 180);
     this.projMesh.count = n;
@@ -2765,8 +2826,10 @@ export class Arena {
   }
 
   updateBullets(dt) {
-    const next = [];
-    for (const b of this.bullets) {
+    const next = this._bulletNext || (this._bulletNext = []);
+    const live = this.bullets;
+    next.length = 0;
+    for (const b of live) {
       b.life -= dt;
       b.x += b.vx * dt;
       b.z += b.vz * dt;
@@ -2783,7 +2846,8 @@ export class Arena {
       if (b.life > 0) next.push(b);
     }
     this.bullets = next;
-    const dummy = new THREE.Object3D();
+    this._bulletNext = live;
+    const dummy = _tmpObj;
     const n = Math.min(this.bullets.length, 180);
     this.bulletMesh.count = n;
     for (let i = 0; i < n; i++) {
@@ -2805,10 +2869,12 @@ export class Arena {
 
   updateGems(dt) {
     const magnet = this.stats.magnet;
-    const next = [];
-    const dummy = new THREE.Object3D();
+    const next = this._gemNext || (this._gemNext = []);
+    const live = this.gems;
+    next.length = 0;
+    const dummy = _tmpObj;
     let n = 0;
-    for (const g of this.gems) {
+    for (const g of live) {
       g.t += dt;
       const dx = this.hero.x - g.x;
       const dz = this.hero.z - g.z;
@@ -2845,6 +2911,7 @@ export class Arena {
       if (g.t < 90) next.push(g);
     }
     this.gems = next;
+    this._gemNext = live;
     this.gemMesh.count = n;
     this.gemGlow.count = n;
     this.gemMesh.instanceMatrix.needsUpdate = true;
@@ -2933,7 +3000,7 @@ export class Arena {
   spark(x, y, z, element, count = 1) {
     const color =
       typeof element === 'string' ? ELEMENTS[element]?.color || '#ffffff' : '#ffffff';
-    const c = new THREE.Color(color);
+    const c = COLOR_CACHE(typeof color === 'string' ? parseInt(color.slice(1), 16) : color);
     for (let i = 0; i < count; i++) {
       const p = this.particles[this.particleCursor];
       this.particleCursor = (this.particleCursor + 1) % this.particles.length;
@@ -2953,7 +3020,7 @@ export class Arena {
   }
 
   burst(x, z, scale, color, count = 10) {
-    const c = new THREE.Color(color);
+    const c = COLOR_CACHE(typeof color === 'string' ? parseInt(color.slice(1), 16) : color);
     for (let i = 0; i < count; i++) {
       const p = this.particles[this.particleCursor];
       this.particleCursor = (this.particleCursor + 1) % this.particles.length;
@@ -3095,7 +3162,9 @@ export class Arena {
   /* --------------------------------------------------------------- end -- */
 
   addDamageNumber(x, y, z, value, crit, element) {
-    if (this.damageNumbers.length > 40) this.damageNumbers.shift();
+    // 24 floating numbers is all a phone screen can read at once; more only
+    // costs text draws (stroke + fill each) in the 2D overlay
+    if (this.damageNumbers.length > 24) this.damageNumbers.shift();
     // small scatter so simultaneous hits on the same body stay legible
     this.damageNumbers.push({
       x: x + (this.rng() - 0.5) * 0.55,
@@ -3248,14 +3317,10 @@ export class Arena {
 
     // damage numbers — outlined, punch-scaled, element coloured
     const cam = this.camera;
-    const v = new THREE.Vector3();
+    const v = _ndc;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    if (this._vignette) {
-      ctx.fillStyle = this._vignette;
-      ctx.fillRect(0, 0, this.vw, this.vh);
-    }
     if (this.hero && this.hero.hurtFlash > 0) {
       const f = Math.min(1, this.hero.hurtFlash / 0.4);
       ctx.fillStyle = `rgba(255,40,70,${0.2 * f})`;
@@ -3265,21 +3330,22 @@ export class Arena {
     // spell before the 3D layers take over
     if (this.skillFlash) {
       const f = Math.max(0, 1 - this.skillFlash.t / this.skillFlash.dur);
-      const css = this.stats.elementMeta.color;
       const pw = this.skillFlash.power ?? 1;
-      const cx = this.vw * 0.5;
-      const cy = this.vh * 0.52;
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(this.vw, this.vh) * 0.62);
-      g.addColorStop(0, hexA(css, 0));
-      g.addColorStop(0.62, hexA(css, 0.045 * f * pw));
-      g.addColorStop(1, hexA(css, 0.3 * f * f * pw));
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, this.vw, this.vh);
+      const g = this.flashGradient();
+      if (g) {
+        ctx.globalAlpha = Math.min(1, f * pw);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, this.vw, this.vh);
+        ctx.globalAlpha = 1;
+      }
     }
-    for (const d of this.damageNumbers) {
+    let live = 0;
+    for (let di = 0; di < this.damageNumbers.length; di++) {
+      const d = this.damageNumbers[di];
       d.t += dt;
       const k = d.t / d.life;
       if (k >= 1) continue;
+      this.damageNumbers[live++] = d;
       const rise = Math.pow(k, 0.62) * 1.35;
       v.set(d.x + d.vx * k, d.y + rise, d.z).project(cam);
       if (v.z > 1) continue;
@@ -3295,7 +3361,7 @@ export class Arena {
       const base = d.crit ? '#ffd35c' : el?.color || '#ffffff';
       const text = `${d.value}`;
       ctx.globalAlpha = alpha;
-      ctx.font = `900 ${size.toFixed(1)}px 'Pretendard', system-ui, sans-serif`;
+      ctx.font = damageFont(size);
       // dark outline keeps the number readable over any floor or horde
       ctx.lineWidth = Math.max(2.2, size * 0.18);
       ctx.strokeStyle = 'rgba(8,4,18,0.95)';
@@ -3305,12 +3371,14 @@ export class Arena {
         ctx.strokeStyle = 'rgba(255,190,80,0.55)';
         ctx.strokeText(text, sx, sy);
       }
-      const g = ctx.createLinearGradient(sx, sy - size * 0.7, sx, sy + size * 0.45);
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.45, d.crit ? '#ffeaa6' : lighten(base, 0.6));
-      g.addColorStop(1, base);
+      // the gradient is cached per (colour, rounded size) in local space and
+      // translated into place, so a rising number allocates nothing
+      const g = numberGradient(ctx, base, d.crit, size);
+      ctx.save();
+      ctx.translate(sx, sy);
       ctx.fillStyle = g;
-      ctx.fillText(text, sx, sy);
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
       // critical hit: little rotating sparkle burst around the number
       if (d.crit && k < 0.42) {
         const a0 = 0.85 * (1 - k / 0.42);
@@ -3327,7 +3395,7 @@ export class Arena {
       }
     }
     ctx.globalAlpha = 1;
-    this.damageNumbers = this.damageNumbers.filter((d) => d.t < d.life);
+    this.damageNumbers.length = live;
 
     // joystick
     if (this.pointer && this.pointer.active && !this.ended) {
@@ -3367,20 +3435,79 @@ export class Arena {
       }
       ctx.beginPath();
       ctx.arc(kx, ky, 27, 0, TAU);
-      const g = ctx.createRadialGradient(kx - 6, ky - 8, 2, kx, ky, 27);
-      g.addColorStop(0, 'rgba(255,255,255,0.98)');
-      g.addColorStop(0.45, 'rgba(215,195,255,0.9)');
-      g.addColorStop(1, accent);
+      // knob gradient lives in the knob's own space: one creation per element
+      // colour instead of one per frame during a drag
+      const g = knobGradient(ctx, accent);
+      ctx.save();
+      ctx.translate(kx, ky);
       ctx.fillStyle = g;
       ctx.shadowColor = accent;
       ctx.shadowBlur = 18;
       ctx.fill();
+      ctx.restore();
       ctx.shadowBlur = 0;
       ctx.strokeStyle = 'rgba(255,255,255,0.75)';
       ctx.lineWidth = 2;
       ctx.stroke();
     }
   }
+
+  /**
+   * Full-screen bloom shown for the first frames of a skill cast. The gradient
+   * itself never changes while the viewport and the element do, so it is built
+   * once and only its globalAlpha is animated.
+   */
+  flashGradient() {
+    const ctx = this.octx;
+    if (!ctx || !this.vw || !this.vh) return null;
+    const css = this.stats?.elementMeta?.color || '#ffffff';
+    if (this._flashGrad && this._flashColor === css && this._flashW === this.vw && this._flashH === this.vh) {
+      return this._flashGrad;
+    }
+    const n = parseInt(css.slice(1), 16);
+    const r = (n >> 16) & 255;
+    const g = (n >> 8) & 255;
+    const b = n & 255;
+    const cx = this.vw * 0.5;
+    const cy = this.vh * 0.52;
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(this.vw, this.vh) * 0.62);
+    grad.addColorStop(0, `rgba(${r},${g},${b},0)`);
+    grad.addColorStop(0.62, `rgba(${r},${g},${b},0.05)`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0.26)`);
+    this._flashGrad = grad;
+    this._flashColor = css;
+    this._flashW = this.vw;
+    this._flashH = this.vh;
+    return grad;
+  }
+}
+
+/* HUD text gradients, cached in local (0,0) space so a rising number draws
+ * without allocating one CanvasGradient per frame. */
+const _numGradCache = new Map();
+function numberGradient(ctx, base, crit, size) {
+  const key = `${crit ? 1 : 0}|${base}|${Math.round(size)}`;
+  let g = _numGradCache.get(key);
+  if (g) return g;
+  g = ctx.createLinearGradient(0, -size * 0.7, 0, size * 0.45);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.45, crit ? '#ffeaa6' : lighten(base, 0.6));
+  g.addColorStop(1, base);
+  if (_numGradCache.size > 120) _numGradCache.clear();
+  _numGradCache.set(key, g);
+  return g;
+}
+
+const _knobCache = new Map();
+function knobGradient(ctx, accent) {
+  let g = _knobCache.get(accent);
+  if (g) return g;
+  g = ctx.createRadialGradient(-6, -8, 2, 0, 0, 27);
+  g.addColorStop(0, 'rgba(255,255,255,0.98)');
+  g.addColorStop(0.45, 'rgba(215,195,255,0.9)');
+  g.addColorStop(1, accent);
+  _knobCache.set(accent, g);
+  return g;
 }
 
 function scopeHp(t) {
@@ -3420,9 +3547,17 @@ function lighten(hex, amount) {
   return out;
 }
 
-function hexA(hex, a) {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+/* Damage-number font strings, cached per rounded pixel size: building the
+ * string for every number on every frame was pure garbage. */
+const _fontCache = new Map();
+function damageFont(size) {
+  const key = Math.max(6, Math.round(size));
+  let f = _fontCache.get(key);
+  if (!f) {
+    f = `900 ${key}px 'Pretendard', system-ui, sans-serif`;
+    _fontCache.set(key, f);
+  }
+  return f;
 }
 
 function mulberry32(a) {

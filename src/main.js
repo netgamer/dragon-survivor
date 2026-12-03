@@ -1513,6 +1513,17 @@ window.__dragonSurvivor = {
     setTimeScale: (v) => {
       if (arena) arena.timeScale = v;
     },
+    /** Pin the render resolution (benchmarks, or forcing a low-end profile). */
+    setAdaptive: (on) => {
+      if (!arena) return false;
+      arena.adaptive = !!on;
+      if (!on) {
+        arena.dpr = arena.dprMax;
+        arena.renderer.setPixelRatio(arena.dpr);
+        arena.resize();
+      }
+      return arena.adaptive;
+    },
     setTime: (t) => {
       if (arena) arena.time = t;
     },

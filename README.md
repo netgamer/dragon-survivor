@@ -127,6 +127,7 @@ npm test           # 리워드 광고 유닛 체크 + 헤드리스 Chromium E2E 
 npm run test:ads   # 리워드 광고 유닛 체크만
 npm run shots      # shots/ 에 스크린샷 생성
 node tools/growth-shots.mjs  # 드래곤별 레벨·강화 화면(shots/growth/) 재촬영 + 수치 출력
+node tools/perf.mjs fire     # 모바일 프레임 비용 측정(드로우콜·삼각형·cpu/fill ms) — 최적화 전후 비교용
 ```
 
 테스트가 확인하는 것:

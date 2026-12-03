@@ -1950,6 +1950,22 @@ body.in-battle #app {
   pointer-events: none;
 }
 
+/* Screen vignette. It used to be a full-screen radial gradient filled into the
+   2D canvas on every frame; as a static layer the compositor keeps it for free.
+   Sits above the 3D scene and below the HUD canvas so damage numbers stay bright. */
+.arena-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    120% 120% at 50% 46%,
+    rgba(4, 2, 12, 0) 0%,
+    rgba(4, 2, 12, 0) 34%,
+    rgba(4, 2, 12, 0.18) 68%,
+    rgba(3, 1, 10, 0.72) 100%
+  );
+}
+
 .hud-top {
   position: absolute;
   left: calc(10px + var(--safe-l));

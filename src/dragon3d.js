@@ -12,6 +12,7 @@
  */
 import * as THREE from 'three';
 import { dragonElement } from './dragon.js';
+import { mergeSiblingsByMaterial } from './merge-parts.js';
 import { PART_BY_ID } from './dragon-parts.js';
 
 /* ------------------------------------------------------------- palette -- */
@@ -888,7 +889,11 @@ export function buildDragon3D(dragon, opts = {}) {
     });
   }
 
-  return { group: root, update, dispose, mouth: mouthAnchor, headG, bodyG, state };
+  // bake the static part meshes together (see mergeSiblingsByMaterial) after
+  // every part is in place and before the animation closes over them
+  const mergeReport = mergeSiblingsByMaterial(root, new Set([jaw, halo, pendant, ring]));
+
+  return { group: root, update, dispose, mouth: mouthAnchor, headG, bodyG, state, mergeReport };
 }
 
 export function rarityColor(rarity) {

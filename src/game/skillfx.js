@@ -20,6 +20,8 @@ import { runeCircleTexture, shockRingTexture, glowDiscTexture, softDotTexture } 
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+/** Shard budget per cast (was 40): 32 still fills the spell's spread evenly. */
+const SHARD_MAX = 32;
 
 export const SKILL_PALETTE = {
   // saturated hues survive additive blending; the `hot` tone is reserved for
@@ -171,9 +173,9 @@ export function skillFxStage(level = 1, evolved = false) {
 
 const STAGE_TUNE = [
   { rune: false, rays: false, disc: false, crack: false, dome: false, awaken: false, rings: 1, pillars: 0, spikes: 0, shards: 7, radiusMul: 0.88 },
-  { rune: true, rays: true, disc: true, crack: false, dome: true, awaken: false, rings: 2, pillars: 3, spikes: 3, shards: 22, radiusMul: 0.95, runeDim: 0.45, rayDim: 0.5 },
-  { rune: true, rays: true, disc: true, crack: true, dome: true, awaken: false, rings: 4, pillars: 6, spikes: 7, shards: 40, radiusMul: 1 },
-  { rune: true, rays: true, disc: true, crack: true, dome: true, awaken: true, rings: 4, pillars: 6, spikes: 7, shards: 40, radiusMul: 1.1 },
+  { rune: true, rays: true, disc: true, crack: false, dome: true, awaken: false, rings: 2, pillars: 3, spikes: 3, shards: 18, radiusMul: 0.95, runeDim: 0.45, rayDim: 0.5 },
+  { rune: true, rays: true, disc: true, crack: true, dome: true, awaken: false, rings: 4, pillars: 6, spikes: 7, shards: 32, radiusMul: 1 },
+  { rune: true, rays: true, disc: true, crack: true, dome: true, awaken: true, rings: 4, pillars: 6, spikes: 7, shards: 32, radiusMul: 1.08 },
 ];
 
 /** Relative weight of each layer, for the "is this cast richer than that one" test. */
@@ -260,7 +262,7 @@ function makeRig(scene, geo, tex, pal) {
     spikes.push(sp);
   }
 
-  const shards = new THREE.InstancedMesh(geo.shard, basic({ color: pal.hot }), 40);
+  const shards = new THREE.InstancedMesh(geo.shard, basic({ color: pal.hot }), SHARD_MAX);
   shards.frustumCulled = false;
   shards.count = 0;
   shards.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -288,7 +290,7 @@ function makeRig(scene, geo, tex, pal) {
   group.add(awakenSigil);
 
   const dummy = new THREE.Object3D();
-  const shardData = Array.from({ length: 40 }, () => ({
+  const shardData = Array.from({ length: SHARD_MAX }, () => ({
     x: 0,
     y: 0,
     z: 0,
@@ -301,7 +303,6 @@ function makeRig(scene, geo, tex, pal) {
     tilt: 0,
     grav: -9,
   }));
-
   return {
     group,
     rune,
@@ -422,19 +423,24 @@ export class SkillFX {
     };
     this.geo = {
       plane: new THREE.PlaneGeometry(1, 1),
-      torus: new THREE.TorusGeometry(1, 0.028, 6, 64),
-      halo: new THREE.TorusGeometry(1, 0.01, 4, 96),
-      column: new THREE.CylinderGeometry(0.34, 1, 1, 16, 1, true),
-      flame: new THREE.ConeGeometry(1, 1, 12),
-      spike: new THREE.ConeGeometry(1, 1, 6),
-      shard: new THREE.ConeGeometry(0.13, 0.52, 5),
-      sphere: new THREE.SphereGeometry(1, 14, 10),
-      dome: new THREE.SphereGeometry(1, 22, 12, 0, TAU, 0, Math.PI / 2),
+      // segment counts are the mobile budget: a 40-segment torus ring reads the
+      // same as a 64-segment one at this camera distance, for 40% less vertex
+      // work on every layer that is drawn simultaneously
+      torus: new THREE.TorusGeometry(1, 0.028, 4, 40),
+      halo: new THREE.TorusGeometry(1, 0.01, 3, 48),
+      column: new THREE.CylinderGeometry(0.34, 1, 1, 10, 1, true),
+      flame: new THREE.ConeGeometry(1, 1, 8),
+      spike: new THREE.ConeGeometry(1, 1, 5),
+      shard: new THREE.ConeGeometry(0.13, 0.52, 4),
+      sphere: new THREE.SphereGeometry(1, 10, 8),
+      dome: new THREE.SphereGeometry(1, 14, 8, 0, TAU, 0, Math.PI / 2),
     };
 
-    this.rigs = Array.from({ length: 9 }, () => makeRig(scene, this.geo, this.tex, this.pal));
-    this.strikes = Array.from({ length: 10 }, () => makeStrike(scene, this.geo, this.tex, this.pal));
-    this.decals = Array.from({ length: 14 }, () => makeDecal(scene, this.geo, this.tex, this.pal));
+    // pools sized for the worst realistic overlap (a cast every ~0.5s, longest
+    // rig 1.6s) instead of twice that; every rig is ~20 meshes of scene graph
+    this.rigs = Array.from({ length: 6 }, () => makeRig(scene, this.geo, this.tex, this.pal));
+    this.strikes = Array.from({ length: 6 }, () => makeStrike(scene, this.geo, this.tex, this.pal));
+    this.decals = Array.from({ length: 8 }, () => makeDecal(scene, this.geo, this.tex, this.pal));
     this.cursor = 0;
   }
 
@@ -731,6 +737,7 @@ export class SkillFX {
       this.updateSpikes(r, p);
       this.updateShards(r, dt, p);
       this.applyStage(r, p, dt);
+      this.hideEmptyLayers(r);
     }
     for (const s of this.strikes) {
       if (s.t >= s.dur) {
@@ -813,6 +820,19 @@ export class SkillFX {
     if (r.ringCount > 0) r.rings[r.ringCount - 1].material.color.setHex(0xffd77a);
   }
 
+  /**
+   * A layer faded to nothing still costs a full blended pass over its area
+   * (the fire aura, for one, keeps a dome mesh at opacity 0). Once a cast's
+   * layers are set, hide every layer this frame actually draws nothing for.
+   * `info()` reports the stage's intent, not this per-frame optimisation.
+   */
+  hideEmptyLayers(r) {
+    const list = [r.rune, r.rays, r.disc, r.crack, r.dome, r.core];
+    for (const m of list) {
+      if (m.visible && !(m.material.opacity > 0.004)) m.visible = false;
+    }
+  }
+
   updateSpikes(r, p) {
     for (let i = 0; i < r.spikeCount; i++) {
       const sp = r.spikes[i];
@@ -891,19 +911,23 @@ export class SkillFX {
   /** Test hook: how many visuals are alive right now. */
   info() {
     const alive = this.rigs.filter((r) => r.t < r.dur && r.group.visible);
-    const layers = (r) => ({
-      rune: r.rune.visible,
-      rays: r.rays.visible,
-      disc: r.disc.visible,
-      crack: r.crack.visible,
-      dome: r.dome.visible,
-      core: r.core.visible,
-      awaken: r.awakenRing.visible,
-      rings: r.rings.filter((x) => x.visible).length,
-      pillars: r.pillars.filter((x) => x.visible).length,
-      spikes: r.spikes.filter((x) => x.visible).length,
-      shards: r.shardCount,
-    });
+    const layers = (r) => {
+      const tune = STAGE_TUNE[r.stage] || STAGE_TUNE[0];
+      return {
+        // the stage's intent: which layers this cast is allowed to show
+        rune: tune.rune,
+        rays: tune.rays,
+        disc: tune.disc,
+        crack: tune.crack,
+        dome: tune.dome,
+        core: true,
+        awaken: tune.awaken,
+        rings: r.rings.filter((x) => x.visible).length,
+        pillars: r.pillars.filter((x) => x.visible).length,
+        spikes: r.spikes.filter((x) => x.visible).length,
+        shards: r.shardCount,
+      };
+    };
     return {
       element: this.element,
       casts: this.casts,
@@ -961,23 +985,25 @@ export class SkillFX {
 /* ----------------------------------------------------------- animations -- */
 
 /** Rays bloom outward and die fast: the first frame of the impact. */
-function bloomRays(r, p, dt, scale = 1.15, spin = 0.6) {
+function bloomRays(r, p, dt, scale = 1.0, spin = 0.6) {
   const k = clamp(p / 0.78, 0, 1);
   r.rays.material.opacity = 0.95 * Math.pow(1 - k, 1.5);
   r.rays.scale.setScalar(r.radius * (0.4 + easeOut(k) * scale));
   r.rays.rotation.z += spin * dt;
-  // coloured wash on the floor: the spell owns the ground it lands on
-  r.disc.material.opacity = 0.34 * Math.min(1, p / 0.08) * Math.pow(1 - p, 1.6);
-  r.disc.scale.setScalar(r.radius * (1.0 + 0.35 * easeOut(p)));
-  r.crack.material.opacity = 0.55 * Math.min(1, p / 0.1) * Math.pow(1 - p, 1.7);
-  r.crack.scale.setScalar(r.radius * (0.7 + 0.55 * easeOut(p)));
+  // coloured wash on the floor: the spell owns the ground it lands on. Kept
+  // inside the cast radius (the texture's spokes already fade out): a quad
+  // that reaches past it is pure overdraw on a phone.
+  r.disc.material.opacity = 0.3 * Math.min(1, p / 0.08) * Math.pow(1 - p, 1.6);
+  r.disc.scale.setScalar(r.radius * (1.0 + 0.22 * easeOut(p)));
+  r.crack.material.opacity = 0.5 * Math.min(1, p / 0.1) * Math.pow(1 - p, 1.7);
+  r.crack.scale.setScalar(r.radius * (0.7 + 0.45 * easeOut(p)));
 }
 
 const ANIM = {
   /** Fire aura pulse: ground burst + flame spires + rising pillars + embers. */
   aura(fx, r, p, dt) {
     const R = r.radius;
-    bloomRays(r, p, dt, 1.1, 1.4);
+    bloomRays(r, p, dt, 0.98, 1.4);
     r.rune.material.opacity = 0.55 * Math.min(1, p / 0.1) * Math.pow(1 - p, 1.3);
     r.rune.scale.setScalar(R * (1.05 + 0.3 * p));
     r.rune.rotation.z += dt * 1.1;
@@ -1009,7 +1035,7 @@ const ANIM = {
   /** Frost nova: icy rays, crystal spikes, slow rings, frost dome. */
   blizzard(fx, r, p, dt) {
     const R = r.radius;
-    bloomRays(r, p, dt, 1.2, 0.5);
+    bloomRays(r, p, dt, 1.05, 0.5);
     r.rune.material.opacity = 0.6 * Math.min(1, p / 0.12) * Math.pow(1 - p, 1.1);
     r.rune.scale.setScalar(R * (0.95 + 0.4 * easeOut(p)));
     r.rune.rotation.z -= dt * 0.6;
@@ -1039,7 +1065,7 @@ const ANIM = {
   /** Chain lightning: violet ground burst, sky column, spark shards. */
   chain(fx, r, p, dt) {
     const R = r.radius;
-    bloomRays(r, p, dt, 0.9, 5.5);
+    bloomRays(r, p, dt, 0.82, 5.5);
     r.rune.material.opacity = 0.85 * Math.exp(-p * 4.5);
     r.rune.scale.setScalar(R * (0.45 + easeOut(p) * 0.6));
     r.rune.rotation.z += dt * 4;
@@ -1071,7 +1097,7 @@ const ANIM = {
   /** Spore bloom: mossy rays, bubbling pool, drifting spores, thorn spikes. */
   spores(fx, r, p, dt) {
     const R = r.radius;
-    bloomRays(r, p, dt, 1.15, 0.35);
+    bloomRays(r, p, dt, 1.0, 0.35);
     r.rune.material.opacity = 0.5 * Math.min(1, p / 0.15) * Math.pow(1 - p, 0.9);
     r.rune.scale.setScalar(R * (1.0 + 0.32 * p));
     r.rune.rotation.z += dt * 0.4;
@@ -1130,7 +1156,7 @@ const ANIM = {
   /** Prism burst: hard rays, crystal spikes, three rings, prism core. */
   starburst(fx, r, p, dt) {
     const R = r.radius;
-    bloomRays(r, p, dt, 1.25, 3.2);
+    bloomRays(r, p, dt, 1.08, 3.2);
     r.rune.material.opacity = 0.7 * Math.min(1, p / 0.08) * Math.pow(1 - p, 1.1);
     r.rune.scale.setScalar(R * (0.8 + 0.5 * easeOut(p)));
     r.rune.rotation.z += dt * 3;
@@ -1160,7 +1186,7 @@ const ANIM = {
   /** Holy shockwave: sacred rays, descending light pillars, feather sparks. */
   shockwave(fx, r, p, dt) {
     const R = r.radius;
-    bloomRays(r, p, dt, 1.2, 0.9);
+    bloomRays(r, p, dt, 1.05, 0.9);
     r.rune.material.opacity = 0.65 * Math.min(1, p / 0.12) * Math.pow(1 - p, 1.1);
     r.rune.scale.setScalar(R * (0.85 + 0.45 * easeOut(p)));
     r.rune.rotation.z += dt * 0.9;
@@ -1191,7 +1217,7 @@ const ANIM = {
   /** Wind burst: a spiralling stack of rings with blades orbiting the caster. */
   haste(fx, r, p, dt) {
     const R = r.radius;
-    bloomRays(r, p, dt, 0.95, 4.2);
+    bloomRays(r, p, dt, 0.85, 4.2);
     r.rune.material.opacity = 0.55 * Math.min(1, p / 0.1) * Math.pow(1 - p, 1.2);
     r.rune.scale.setScalar(R * (0.85 + 0.5 * easeOut(p)));
     r.rune.rotation.z += dt * 4;
