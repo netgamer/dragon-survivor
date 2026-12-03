@@ -113,7 +113,7 @@ export const RUN_UPGRADES = [
     id: 'evolve',
     icon: '🐲',
     title: '드래곤 각성',
-    desc: '속성 스킬이 진화합니다 (1회)',
+    desc: '속성 스킬 각성 — 이펙트가 최대로 화려해집니다 (1회)',
     max: 1,
     minLevel: 5,
     tier: 'evolve',
@@ -147,11 +147,13 @@ const SKILL_LV_GAIN = {
 export function elementSkillCard(elementMeta, skillLevel) {
   const next = Math.min(SKILL_LV_MAX, skillLevel + 1);
   const kind = elementMeta?.skill?.kind;
+  // Lv.2 and Lv.4 are the steps where the cast itself gains a new layer
+  const fxUp = next === 2 || next === 4 ? ' · 이펙트 강화' : '';
   return {
     id: 'skillLv',
     icon: elementMeta?.icon || '✨',
     title: elementMeta?.skillName || '속성 스킬',
-    desc: SKILL_LV_GAIN[kind] || '위력 +28% · 범위 +10%',
+    desc: (SKILL_LV_GAIN[kind] || '위력 +28% · 범위 +10%') + fxUp,
     lvLabel: `Lv.${skillLevel} → ${next}`,
     tag: elementMeta ? `${elementMeta.ko} 속성` : '속성 스킬',
     color: elementMeta?.color || '#ffd35c',

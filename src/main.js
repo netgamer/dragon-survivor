@@ -1709,6 +1709,7 @@ window.__dragonSurvivor = {
       return true;
     },
     setSkillLevel: (n) => (arena ? arena.setSkillLevel(n) : 0),
+    setEvolved: (on = true) => (arena ? arena.setEvolved(on) : false),
     stepSkillFx: (sec) => (arena ? arena.stepSkillFx(sec) : false),
     resumeBattle: () => {
       if (arena) {

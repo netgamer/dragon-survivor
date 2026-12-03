@@ -148,6 +148,51 @@ function crackTexture() {
 
 const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 2.2);
 
+/* --------------------------------------------------------------- stages -- */
+
+/**
+ * How much of the spell picture a cast is allowed to show.
+ *
+ * 0 — Lv.1, not awakened: one plain ring, a handful of shards, no rune, no
+ *     ray burst, no floor decal, no screen bloom. Deliberately ordinary.
+ * 1 — Lv.2~3: radius grows, a second ring, a dimmed rune, the first small
+ *     element feature (flame spires / ice crystals / the lightning column).
+ * 2 — Lv.4~5: stacked shockwaves, ground cracks, the full spike and shard
+ *     density, thick pillars and a rotating sigil.
+ * 3 — awakened: everything above plus the awakened halo ring, a golden
+ *     counter-rotating sigil and the widest shard spread.
+ */
+export function skillFxStage(level = 1, evolved = false) {
+  if (evolved) return 3;
+  if (level >= 4) return 2;
+  if (level >= 2) return 1;
+  return 0;
+}
+
+const STAGE_TUNE = [
+  { rune: false, rays: false, disc: false, crack: false, dome: false, awaken: false, rings: 1, pillars: 0, spikes: 0, shards: 7, radiusMul: 0.88 },
+  { rune: true, rays: true, disc: true, crack: false, dome: true, awaken: false, rings: 2, pillars: 3, spikes: 3, shards: 22, radiusMul: 0.95, runeDim: 0.45, rayDim: 0.5 },
+  { rune: true, rays: true, disc: true, crack: true, dome: true, awaken: false, rings: 4, pillars: 6, spikes: 7, shards: 40, radiusMul: 1 },
+  { rune: true, rays: true, disc: true, crack: true, dome: true, awaken: true, rings: 4, pillars: 6, spikes: 7, shards: 40, radiusMul: 1.1 },
+];
+
+/** Relative weight of each layer, for the "is this cast richer than that one" test. */
+export function fxLayerWeight(l) {
+  return (
+    (l.rune ? 4 : 0) +
+    (l.rays ? 12 : 0) +
+    (l.disc ? 3 : 0) +
+    (l.crack ? 4 : 0) +
+    (l.dome ? 3 : 0) +
+    (l.core ? 1 : 0) +
+    (l.awaken ? 10 : 0) +
+    l.rings * 2 +
+    l.pillars * 3 +
+    l.spikes * 2 +
+    Math.min(12, Math.round(l.shards / 3))
+  );
+}
+
 /* ---------------------------------------------------------------- rigs -- */
 
 function makeRig(scene, geo, tex, pal) {
@@ -227,6 +272,21 @@ function makeRig(scene, geo, tex, pal) {
   const dome = new THREE.Mesh(geo.dome, basic({ color: pal.main }));
   group.add(dome);
 
+  // awakened-only layers: an outer halo ring and a golden counter-rotating
+  // sigil. They exist on every rig (fixed node count) but stay hidden until
+  // the dragon awakens.
+  const awakenRing = new THREE.Mesh(geo.halo, basic({ color: 0xffb347 }));
+  awakenRing.rotation.x = Math.PI / 2;
+  awakenRing.position.y = 0.14;
+  awakenRing.visible = false;
+  group.add(awakenRing);
+
+  const awakenSigil = new THREE.Mesh(geo.plane, basic({ map: tex.rune, color: 0xffc86a }));
+  awakenSigil.rotation.x = -Math.PI / 2;
+  awakenSigil.position.y = 0.1;
+  awakenSigil.visible = false;
+  group.add(awakenSigil);
+
   const dummy = new THREE.Object3D();
   const shardData = Array.from({ length: 40 }, () => ({
     x: 0,
@@ -254,6 +314,9 @@ function makeRig(scene, geo, tex, pal) {
     shards,
     core,
     dome,
+    awakenRing,
+    awakenSigil,
+    awakenPhase: 0,
     dummy,
     shardData,
     kind: null,
@@ -262,6 +325,7 @@ function makeRig(scene, geo, tex, pal) {
     radius: 2,
     power: 1,
     evolved: 0,
+    stage: 0,
     shardCount: 0,
     ringCount: 0,
     pillarCount: 0,
@@ -333,7 +397,7 @@ function makeDecal(scene, geo, tex, pal) {
   mesh.position.y = 0.03;
   mesh.visible = false;
   scene.add(mesh);
-  return { mesh, mat, t: 0, life: 0, radius: 1, spin: 0, kind: null };
+  return { mesh, mat, t: 0, life: 0, radius: 1, spin: 0, dim: 1, kind: null };
 }
 
 /* --------------------------------------------------------------- engine -- */
@@ -359,6 +423,7 @@ export class SkillFX {
     this.geo = {
       plane: new THREE.PlaneGeometry(1, 1),
       torus: new THREE.TorusGeometry(1, 0.028, 6, 64),
+      halo: new THREE.TorusGeometry(1, 0.01, 4, 96),
       column: new THREE.CylinderGeometry(0.34, 1, 1, 16, 1, true),
       flame: new THREE.ConeGeometry(1, 1, 12),
       spike: new THREE.ConeGeometry(1, 1, 6),
@@ -383,9 +448,13 @@ export class SkillFX {
     rig.x = x;
     rig.z = z;
     rig.t = 0;
-    rig.radius = o.radius || 3;
     rig.power = clamp(o.level || 1, 1, 6);
     rig.evolved = o.evolved ? 1 : 0;
+    rig.stage = o.stage ?? skillFxStage(rig.power, !!rig.evolved);
+    const tune = STAGE_TUNE[rig.stage];
+    rig.radius = (o.radius || 3) * tune.radiusMul;
+    rig.awakenPhase = this.rnd() * TAU;
+    this.stage = rig.stage;
     const lv = rig.power + rig.evolved;
     rig.group.position.set(x, 0, z);
     rig.group.visible = true;
@@ -396,7 +465,7 @@ export class SkillFX {
     switch (kind) {
       case 'aura':
         rig.dur = 0.95;
-        rig.ringCount = 2;
+        rig.ringCount = 1 + Math.min(3, Math.floor(lv / 2));
         rig.pillarCount = Math.min(6, 2 + lv);
         rig.spikeCount = Math.min(7, 3 + lv);
         this.placeSpikes(rig, { radius: 0.4, height: 3.4, tilt: 0.5, jitter: 0.5, width: 0.14 });
@@ -412,12 +481,20 @@ export class SkillFX {
         break;
       case 'chain':
         rig.dur = 0.62;
-        rig.ringCount = 2;
-        rig.pillarCount = 1;
+        rig.ringCount = 1 + Math.min(3, Math.floor(lv / 2));
+        rig.pillarCount = lv >= 4 ? 3 : 1;
         rig.spikeCount = 0;
         this.seedShards(rig, 12 + lv * 3, { speed: 4.2, up: 6.5, spread: 0.6, scale: 0.9 });
         for (const [tx, tz] of o.targets || []) {
-          this.strike(tx, tz, { delay: 0.05, height: 12, width: 0.15, radius: 0.62 + lv * 0.04 });
+          // the sky column on each chained target grows with the stage too
+          const tall = rig.stage >= 2 ? 12 : rig.stage >= 1 ? 9 : 7;
+          const wide = rig.stage >= 2 ? 0.15 : rig.stage >= 1 ? 0.11 : 0.07;
+          this.strike(tx, tz, {
+            delay: 0.05,
+            height: tall,
+            width: wide,
+            radius: (0.62 + lv * 0.04) * STAGE_TUNE[rig.stage].radiusMul,
+          });
         }
         break;
       case 'spores':
@@ -463,6 +540,15 @@ export class SkillFX {
         this.seedShards(rig, 12, { speed: 3, up: 2, spread: 0.5, scale: 1 });
         break;
     }
+    // a stage may only use the layers it has unlocked
+    rig.ringCount = Math.min(rig.ringCount, tune.rings);
+    rig.pillarCount = Math.min(rig.pillarCount, tune.pillars);
+    rig.spikeCount = Math.min(rig.spikeCount, tune.spikes);
+    rig.shardCount = Math.min(rig.shardCount, tune.shards);
+
+    // an awakened cast lingers a beat longer than the same skill at Lv.5
+    if (rig.stage === 3) rig.dur *= 1.12;
+
     this.setPalette(rig);
     return rig;
   }
@@ -543,16 +629,20 @@ export class SkillFX {
 
   /** Lingering ground patch (scorch / frost / poison / holy). */
   decal(kind, x, z, radius, life = 2) {
+    // Lv.1 casts leave no floor art at all; growth leaves a small, short one.
+    const st = this.stage ?? 2;
+    if (st < 1) return null;
     const d =
       this.decals.find((v) => v.t >= v.life) || this.decals[this.cursor++ % this.decals.length];
     d.kind = kind;
     d.t = 0;
-    d.life = life;
-    d.radius = radius;
+    d.life = st >= 2 ? life : life * 0.6;
+    d.dim = st >= 2 ? 1 : 0.55;
+    d.radius = st >= 2 ? radius : radius * 0.8;
     d.spin = kind === 'poison' ? 0.5 : 0.22;
     d.mesh.position.set(x, 0.03, z);
     d.mesh.rotation.z = this.rnd() * TAU;
-    d.mesh.scale.setScalar(radius * 2);
+    d.mesh.scale.setScalar(d.radius * 2);
     d.mesh.visible = true;
     const color =
       kind === 'poison'
@@ -602,6 +692,21 @@ export class SkillFX {
     r.core.scale.setScalar(0.001);
     r.dome.material.opacity = 0;
     r.dome.scale.setScalar(0.001);
+    r.rune.visible = true;
+    r.rays.visible = true;
+    r.disc.visible = true;
+    r.crack.visible = true;
+    r.dome.visible = true;
+    r.core.visible = true;
+    for (const ring of r.rings) ring.visible = true;
+    for (const p of r.pillars) p.visible = true;
+    r.awakenRing.visible = false;
+    r.awakenRing.material.opacity = 0;
+    r.awakenRing.scale.setScalar(0.001);
+    r.awakenRing.rotation.set(Math.PI / 2, 0, 0);
+    r.awakenSigil.visible = false;
+    r.awakenSigil.material.opacity = 0;
+    r.awakenSigil.scale.setScalar(0.001);
     r.shards.count = 0;
     r.shardCount = 0;
     r.ringCount = 0;
@@ -625,6 +730,7 @@ export class SkillFX {
       fn(this, r, p, dt);
       this.updateSpikes(r, p);
       this.updateShards(r, dt, p);
+      this.applyStage(r, p, dt);
     }
     for (const s of this.strikes) {
       if (s.t >= s.dur) {
@@ -656,9 +762,55 @@ export class SkillFX {
       const k = d.t / d.life;
       const fade = Math.min(1, d.t / 0.15) * (1 - Math.pow(k, 3));
       d.mat.opacity =
-        0.5 * fade * (0.85 + Math.sin(this.time * (d.kind === 'poison' ? 6 : 3)) * 0.15);
+        0.5 * (d.dim ?? 1) * fade * (0.85 + Math.sin(this.time * (d.kind === 'poison' ? 6 : 3)) * 0.15);
       d.mesh.rotation.z += dt * d.spin;
     }
+  }
+
+  /**
+   * Trim a finished frame down to the layers this cast's stage has unlocked,
+   * then add the awakened-only halo. Runs after the element animation, which
+   * assigns every opacity absolutely, so the dimming below never compounds.
+   */
+  applyStage(r, p, dt) {
+    const t = STAGE_TUNE[r.stage];
+    r.rune.visible = t.rune;
+    r.rays.visible = t.rays;
+    r.disc.visible = t.disc;
+    r.crack.visible = t.crack;
+    r.dome.visible = t.dome;
+    r.core.visible = true;
+    const dim = t.runeDim || 1;
+    const rayDim = t.rayDim || 1;
+    if (!t.rune) r.rune.material.opacity = 0;
+    else r.rune.material.opacity *= dim;
+    if (!t.rays) r.rays.material.opacity = 0;
+    else r.rays.material.opacity *= rayDim;
+    if (!t.disc) r.disc.material.opacity = 0;
+    else r.disc.material.opacity *= rayDim;
+    if (!t.crack) r.crack.material.opacity = 0;
+    for (let i = 0; i < r.rings.length; i++) r.rings[i].visible = i < r.ringCount;
+    for (let i = 0; i < r.pillars.length; i++) r.pillars[i].visible = i < r.pillarCount;
+    for (let i = 0; i < r.spikes.length; i++) r.spikes[i].visible = r.spikes[i].visible && i < r.spikeCount;
+
+    const halo = t.awaken;
+    r.awakenRing.visible = halo;
+    r.awakenSigil.visible = halo;
+    if (!halo) return;
+    const rise = Math.min(1, p / 0.12);
+    const fade = Math.pow(Math.max(0, 1 - p), 1.15);
+    const pulse = 0.74 + 0.26 * Math.sin(r.awakenPhase + this.time * 7);
+    // the halo hugs the spell, capped so a wide skill never turns it into a
+    // white screen border; a flat local scale keeps its ribbon thin
+    const haloR = Math.min(r.radius * (0.5 + 0.55 * Math.pow(p, 1.6)), 4.4);
+    r.awakenRing.material.opacity = 0.9 * rise * fade * pulse;
+    r.awakenRing.scale.set(haloR, haloR, 1);
+    r.awakenRing.rotation.z += dt * 1.5;
+    r.awakenSigil.material.opacity = 0.34 * rise * fade;
+    r.awakenSigil.scale.setScalar(r.radius * (0.55 + 0.22 * easeOut(p)));
+    r.awakenSigil.rotation.z -= dt * 2.3;
+    // the outermost shockwave of an awakened spell burns gold
+    if (r.ringCount > 0) r.rings[r.ringCount - 1].material.color.setHex(0xffd77a);
   }
 
   updateSpikes(r, p) {
@@ -738,15 +890,42 @@ export class SkillFX {
 
   /** Test hook: how many visuals are alive right now. */
   info() {
+    const alive = this.rigs.filter((r) => r.t < r.dur && r.group.visible);
+    const layers = (r) => ({
+      rune: r.rune.visible,
+      rays: r.rays.visible,
+      disc: r.disc.visible,
+      crack: r.crack.visible,
+      dome: r.dome.visible,
+      core: r.core.visible,
+      awaken: r.awakenRing.visible,
+      rings: r.rings.filter((x) => x.visible).length,
+      pillars: r.pillars.filter((x) => x.visible).length,
+      spikes: r.spikes.filter((x) => x.visible).length,
+      shards: r.shardCount,
+    });
     return {
       element: this.element,
       casts: this.casts,
-      rigs: this.rigs.filter((r) => r.t < r.dur && r.group.visible).length,
+      stage: this.stage ?? null,
+      rigs: alive.length,
       strikes: this.strikes.filter((s) => s.t < s.dur && s.group.visible).length,
       decals: this.decals.filter((d) => d.t < d.life && d.mesh.visible).length,
       shards: this.rigs.reduce((s, r) => s + (r.t < r.dur ? r.shardCount : 0), 0),
       spikes: this.rigs.reduce((s, r) => s + (r.t < r.dur ? r.spikeCount : 0), 0),
-      kinds: this.rigs.filter((r) => r.t < r.dur).map((r) => r.kind),
+      kinds: alive.map((r) => r.kind),
+      active: alive.map((r) => {
+        const l = layers(r);
+        return {
+          kind: r.kind,
+          stage: r.stage,
+          level: r.power,
+          evolved: !!r.evolved,
+          radius: Number(r.radius.toFixed(3)),
+          ...l,
+          lux: fxLayerWeight(l),
+        };
+      }),
     };
   }
 
@@ -871,11 +1050,18 @@ const ANIM = {
       ring.scale.setScalar(R * (0.28 + 0.82 * easeOut(k)));
       ring.position.y = 0.12 + k * 0.55;
     }
-    const col = r.pillars[0];
-    const hh = 16 * Math.min(1, p / 0.1);
-    col.position.set(0, hh / 2, 0);
-    col.scale.set(R * 0.13, hh, R * 0.13);
-    col.material.opacity = 0.95 * Math.exp(-p * 7);
+    const top = r.pillars[0];
+    for (let i = 0; i < r.pillarCount; i++) {
+      const col = r.pillars[i];
+      const main = col === top;
+      const hh = (main ? 13 + r.stage * 2.5 : 6.5) * Math.min(1, p / 0.1) * (1 - p * 0.15);
+      const ang = r.seed + (i - 1) * 2.1;
+      const off = main ? 0 : r.radius * 0.5;
+      col.position.set(Math.cos(ang) * off, hh / 2, Math.sin(ang) * off);
+      const w = r.radius * (main ? 0.13 : 0.07);
+      col.scale.set(w, Math.max(0.001, hh), w);
+      col.material.opacity = (main ? 0.95 : 0.62) * Math.exp(-p * 7);
+    }
     r.core.material.opacity = Math.exp(-p * 10);
     r.core.position.set(0, 1.0, 0);
     r.core.scale.setScalar(R * (0.3 + p * 0.7));

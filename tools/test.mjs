@@ -1780,6 +1780,135 @@ for (const [element, egg, kind] of ELEMENT_FX) {
   });
 }
 
+/* ------------------------------------------- 21. skill fx stage ladder -- */
+const STAGE_FX = [
+  ['fire', 'fire', 'aura'],
+  ['ice', 'ice', 'blizzard'],
+  ['thunder', 'thunder', 'chain'],
+];
+
+/** Cast once at a given skill level / awakening and report what was drawn. */
+async function sampleStage(page, level, evolved) {
+  return page.evaluate(
+    ([lv, ev]) => {
+      const A = window.__dragonSurvivor;
+      A.dev.setHp(1e9);
+      A.dev.setSkillLevel(lv);
+      A.dev.setEvolved(ev);
+      A.dev.setHp(1e9);
+      A.dev.stepSkillFx(4); // hand every pooled slot back first
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        A.dev.spawnEnemyAt('slime', Math.cos(a) * 2.5, Math.sin(a) * 2.5);
+      }
+      A.dev.castSkillNow();
+      A.dev.stepSkillFx(0.16);
+      return {
+        fx: A.dev.skillFx(),
+        info: A.dev.skillInfo(),
+        nodes: A.arena.scene.children.length,
+      };
+    },
+    [level, evolved]
+  );
+}
+
+async function runStageLadder(page, element, egg, kind) {
+  const equipped = await page.evaluate(
+    ([el, eggId]) => {
+      const A = window.__dragonSurvivor;
+      for (let i = 0; i < 60; i++) {
+        const id = A.dev.hatch(eggId);
+        if (A.dev.dragonElement(id) === el) {
+          A.equipDragon(id);
+          return true;
+        }
+      }
+      return false;
+    },
+    [element, egg]
+  );
+  if (!equipped) {
+    ok(false, `${element}: 드래곤 확보`);
+    return;
+  }
+  await page.evaluate(() => window.__dragonSurvivor.startBattle());
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.15, null, { timeout: 25000 });
+
+  const s0 = await sampleStage(page, 1, false);
+  const s1 = await sampleStage(page, 3, false);
+  const s2 = await sampleStage(page, 5, false);
+  const s3 = await sampleStage(page, 5, true);
+  const [a0, a1, a2, a3] = [s0, s1, s2, s3].map((s) => s.fx.active[0]);
+  const tag = `${element}(${kind})`;
+  console.log(
+    `  ${tag} 단계: ` +
+      [a0, a1, a2, a3]
+        .map(
+          (a) =>
+            `stage${a.stage} lux${a.lux} r${a.radius} 링${a.rings} 기둥${a.pillars} 파편${a.shards}` +
+            `${a.awaken ? ' 각성링' : ''}`
+        )
+        .join(' → ')
+  );
+
+  ok(s0.fx.stage === 0 && a0.stage === 0, `${tag}: Lv.1 = 1단계 (평범)`);
+  ok(s1.fx.stage === 1 && a1.stage === 1, `${tag}: Lv.3 = 2단계 (성장)`);
+  ok(s2.fx.stage === 2 && a2.stage === 2, `${tag}: Lv.5 = 3단계 (고레벨)`);
+  ok(s3.fx.stage === 3 && a3.stage === 3, `${tag}: 각성 = 4단계 (최대)`);
+
+  ok(
+    !a0.rune && !a0.rays && !a0.disc && !a0.crack && !a0.dome && !a0.awaken,
+    `${tag}: Lv.1은 마법진·광선·충격파·각성 연출 없음`
+  );
+  ok(a0.rings === 1 && a0.pillars === 0 && a0.spikes === 0, `${tag}: Lv.1은 기본 링 1개뿐`);
+  ok(a1.rune && a1.rays && a1.rings >= 2 && a1.pillars >= 1, `${tag}: Lv.3 보조 링·룬·속성 조형물 등장`);
+  ok(a2.crack && a2.rings >= a1.rings && a2.pillars >= a1.pillars, `${tag}: Lv.5 충격파·균열·기둥 확대`);
+  ok(a2.shards > a1.shards, `${tag}: 파편 밀도 상승 (${a1.shards} → ${a2.shards})`);
+  ok(a3.awaken && a3.rings >= a2.rings, `${tag}: 각성 전용 아우라 링 해금`);
+  ok(
+    a0.lux < a1.lux && a1.lux < a2.lux && a2.lux < a3.lux,
+    `${tag}: 화려함 지수 단조 증가 (${a0.lux} < ${a1.lux} < ${a2.lux} < ${a3.lux})`
+  );
+  ok(
+    a3.radius > a2.radius && a2.radius >= a1.radius && a1.radius >= a0.radius,
+    `${tag}: 반경 확대 (${a0.radius} → ${a1.radius} → ${a2.radius} → ${a3.radius})`
+  );
+  ok(s0.fx.decals === 0, `${tag}: Lv.1은 바닥 잔상 없음`);
+  ok(s2.fx.decals >= 1, `${tag}: Lv.5는 바닥 잔상 표시`);
+  ok(
+    s0.nodes === s1.nodes && s1.nodes === s2.nodes && s2.nodes === s3.nodes,
+    `${tag}: 단계가 올라도 씬 노드 수 불변 (${s0.nodes})`
+  );
+
+  const repeat = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    A.dev.setSkillLevel(1);
+    A.dev.setEvolved(false);
+    const before = A.arena.scene.children.length;
+    for (let i = 0; i < 8; i++) A.dev.stepSkillFx(1);
+    for (let i = 0; i < 12; i++) {
+      A.dev.stepSkillFx(1);
+      A.dev.castSkillNow();
+    }
+    A.dev.stepSkillFx(4);
+    return { before, after: A.arena.scene.children.length, fx: A.dev.skillFx() };
+  });
+  ok(
+    repeat.before === repeat.after && repeat.fx.rigs === 0,
+    `${tag}: Lv.1 반복 시전에도 노드 수 일정·풀 복귀 (${repeat.before} → ${repeat.after})`
+  );
+  await page.evaluate(() => window.__dragonSurvivor.leaveBattle());
+}
+
+for (const [element, egg, kind] of STAGE_FX) {
+  await phase(`모바일 — ${element} 스킬 이펙트 단계화 (Lv.1 < Lv.3 < 각성)`, MOBILE, async ({ page, errors, goto }) => {
+    await goto();
+    await runStageLadder(page, element, egg, kind);
+    ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+  });
+}
+
 /* ---------------------------------------------------------------- verdict -- */
 console.log('\n============================');
 if (notes.length) console.log('notes:\n - ' + notes.join('\n - '));

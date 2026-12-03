@@ -19,7 +19,7 @@ import {
 } from './enemies3d.js';
 import { buildTerrain } from './terrain.js';
 import { SpriteField, RingField, TelegraphField } from './vfx.js';
-import { SkillFX } from './skillfx.js';
+import { SkillFX, skillFxStage } from './skillfx.js';
 import { stageDef } from './stages.js';
 import { movesFor } from './bossMoves.js';
 import { flareTexture, softDotTexture } from './textures.js';
@@ -1043,9 +1043,12 @@ export class Arena {
     const hx = this.hero.x;
     const hz = this.hero.z;
     const lv = this.stats.skillLevel;
-    const fxOpts = { radius, level: lv, evolved: this.stats.evolved };
+    // the whole cast is graded: Lv.1 is plain, growth/awakening add layers
+    const fxStage = skillFxStage(lv, this.stats.evolved);
+    const bloom = [0.18, 0.45, 0.8, 1][fxStage];
+    const fxOpts = { radius, level: lv, evolved: this.stats.evolved, stage: fxStage };
     this.skillCasts = (this.skillCasts || 0) + 1;
-    this.skillFlash = { t: 0, dur: 0.32, color }; // screen-edge bloom
+    this.skillFlash = { t: 0, dur: fxStage === 0 ? 0.2 : 0.32, color, power: bloom }; // screen-edge bloom
     this.sfx?.skill?.(el);
 
     switch (s.kind) {
@@ -1057,7 +1060,7 @@ export class Arena {
         this.burst(hx, hz, 0.6, color, 8 + lv * 2);
         this.skillfx?.cast('aura', hx, hz, fxOpts);
         this.skillfx?.decal('scorch', hx, hz, radius * 0.85, 1.5);
-        this.camShake = Math.min(0.6, this.camShake + 0.05);
+        this.camShake = Math.min(0.6, this.camShake + 0.05 * bloom);
         break;
       }
       case 'blizzard': {
@@ -1088,7 +1091,7 @@ export class Arena {
         if (pts.length) this.drawBolts(pts, 0.3);
         this.skillfx?.cast('chain', hx, hz, { ...fxOpts, targets });
         this.skillfx?.decal('shadow', hx, hz, radius * 0.32, 1.1);
-        this.camShake = Math.min(0.6, this.camShake + 0.08);
+        this.camShake = Math.min(0.6, this.camShake + 0.08 * bloom);
         break;
       }
       case 'spores': {
@@ -1120,7 +1123,7 @@ export class Arena {
         this.sfx?.zap?.();
         this.skillfx?.cast('starburst', hx, hz, fxOpts);
         this.skillfx?.decal('holy', hx, hz, radius * 0.6, 0.9);
-        this.camShake = Math.min(0.6, this.camShake + 0.05);
+        this.camShake = Math.min(0.6, this.camShake + 0.05 * bloom);
         break;
       }
       case 'shockwave': {
@@ -2917,6 +2920,14 @@ export class Arena {
     return this.stats.skillLevel;
   }
 
+  /** Test/screenshot hook: awaken (or un-awaken) the run's skill. */
+  setEvolved(on = true) {
+    this.levels.evolve = on ? 1 : 0;
+    this.stats = computeStats(this.dragon, { perms: this.perms, run: { levels: this.levels } });
+    this.maxHp = this.stats.maxHp;
+    return this.stats.evolved;
+  }
+
   /* ------------------------------------------------------- 3d fx helpers -- */
 
   spark(x, y, z, element, count = 1) {
@@ -3255,12 +3266,13 @@ export class Arena {
     if (this.skillFlash) {
       const f = Math.max(0, 1 - this.skillFlash.t / this.skillFlash.dur);
       const css = this.stats.elementMeta.color;
+      const pw = this.skillFlash.power ?? 1;
       const cx = this.vw * 0.5;
       const cy = this.vh * 0.52;
       const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(this.vw, this.vh) * 0.62);
       g.addColorStop(0, hexA(css, 0));
-      g.addColorStop(0.62, hexA(css, 0.045 * f));
-      g.addColorStop(1, hexA(css, 0.3 * f * f));
+      g.addColorStop(0.62, hexA(css, 0.045 * f * pw));
+      g.addColorStop(1, hexA(css, 0.3 * f * f * pw));
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, this.vw, this.vh);
     }
