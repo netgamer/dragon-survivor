@@ -72,6 +72,36 @@ export const PERM_UPGRADES = [
     growth: 1.3,
     desc: (l) => `골드 획득 +${Math.round(l * 5)}%`,
   },
+  {
+    id: 'skillPower',
+    name: '속성 스킬 위력',
+    icon: '✨',
+    unit: 0.06,
+    max: 20,
+    base: 150,
+    growth: 1.28,
+    desc: (l) => `속성 스킬 피해 +${Math.round(l * 6)}%`,
+  },
+  {
+    id: 'skillSize',
+    name: '속성 스킬 범위',
+    icon: '🌊',
+    unit: 0.04,
+    max: 12,
+    base: 160,
+    growth: 1.3,
+    desc: (l) => `속성 스킬 범위 +${Math.round(l * 4)}%`,
+  },
+  {
+    id: 'skillCd',
+    name: '스킬 쿨타임 감소',
+    icon: '⏱️',
+    unit: 0.03,
+    max: 12,
+    base: 180,
+    growth: 1.32,
+    desc: (l) => `속성 스킬 쿨타임 -${Math.round(l * 3)}%`,
+  },
 ];
 
 export const PERM_BY_ID = Object.fromEntries(PERM_UPGRADES.map((u) => [u.id, u]));
@@ -125,6 +155,8 @@ export class Meta {
       this.gold = Math.max(0, Math.floor(Number(stored.gold) || 0));
       this.gems = Math.max(0, Math.floor(Number(stored.gems) || 0));
       this.perms = {};
+      // new upgrade ids simply start at 0 on an older save (full backward
+      // compatibility: every id is re-read here, unknown ones are ignored)
       for (const d of PERM_UPGRADES) {
         this.perms[d.id] = clampInt(stored.perms && stored.perms[d.id], d.max);
       }

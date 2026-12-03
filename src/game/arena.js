@@ -19,11 +19,14 @@ import {
 } from './enemies3d.js';
 import { buildTerrain } from './terrain.js';
 import { SpriteField, RingField, TelegraphField } from './vfx.js';
+import { SkillFX } from './skillfx.js';
 import { stageDef } from './stages.js';
 import { movesFor } from './bossMoves.js';
 import { flareTexture, softDotTexture } from './textures.js';
 import { computeStats, ELEMENTS } from './stats.js';
-import { rollCards, xpForLevel, UPGRADE_BY_ID } from './upgrades.js';
+import { rollCards, xpForLevel, UPGRADE_BY_ID, SKILL_LV_MAX } from './upgrades.js';
+
+const SKILL_LV_CARD = { id: 'skillLv', max: SKILL_LV_MAX };
 
 const FOV = 45;
 // Survivor.io-style overhead camera: 76° above the ground plane (14° off
@@ -453,7 +456,7 @@ export class Arena {
 
     // lightning arcs (chain lightning)
     this.boltGeo = new THREE.BufferGeometry();
-    const boltCount = 64;
+    const boltCount = 360;
     this.boltPos = new Float32Array(boltCount * 3);
     this.boltGeo.setAttribute('position', new THREE.BufferAttribute(this.boltPos, 3));
     this.bolts = new THREE.LineSegments(
@@ -475,7 +478,7 @@ export class Arena {
     // starburst beams
     this.beams = new THREE.Group();
     this.scene.add(this.beams);
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 16; i++) {
       const beam = new THREE.Mesh(
         new THREE.BoxGeometry(0.12, 0.06, 1),
         new THREE.MeshBasicMaterial({
@@ -501,6 +504,15 @@ export class Arena {
   resetState() {
     this.stage = this.stage || stageDef(1);
     this.stats = computeStats(this.dragon, { perms: this.perms, run: { levels: {} } });
+    // one spell rig set per element; the arena keeps its dragon for its life,
+    // so this only ever rebuilds when the scene is handed a new element
+    if (!this.skillfx || this.skillfx.element !== this.stats.element) {
+      this.skillfx?.dispose();
+      this.skillfx = new SkillFX(this.scene, this.stats.element);
+    }
+    this.skillfx.clear();
+    this.skillCasts = 0;
+    this.skillFlash = null;
     this.levels = {};
     this.time = 0;
     this.wave = 1;
@@ -797,6 +809,8 @@ export class Arena {
     this.bosses = [];
     this.clearHazards();
     this.telegraph?.dispose?.();
+    this.skillfx?.dispose?.();
+    this.skillfx = null;
     if (this.hero3d) this.hero3d.dispose();
     this.terrain?.dispose();
     this.rings?.dispose?.();
@@ -898,6 +912,11 @@ export class Arena {
     this.updateLasers(dt);
     this.updatePulls(dt);
     this.telegraph.update(dt);
+    this.skillfx?.update(dt);
+    if (this.skillFlash) {
+      this.skillFlash.t += dt;
+      if (this.skillFlash.t >= this.skillFlash.dur) this.skillFlash = null;
+    }
 
     // ---- hero visual
     this.hero3d.group.position.set(this.hero.x, 0, this.hero.z);
@@ -934,7 +953,7 @@ export class Arena {
     if (this.hudT > 0.08) {
       this.hudT = 0;
       const snap = this.hudState();
-      const key = `${Math.round(snap.hp)}|${snap.level}|${snap.kills}|${snap.gold}|${snap.gems}|${snap.wave}|${Math.floor(snap.time)}|${snap.bosses.map((b) => `${b.kind}:${b.hpPct.toFixed(2)}`).join(',')}`;
+      const key = `${Math.round(snap.hp)}|${snap.level}|${snap.kills}|${snap.gold}|${snap.gems}|${snap.wave}|${Math.floor(snap.time)}|${snap.skillLevel}|${snap.bosses.map((b) => `${b.kind}:${b.hpPct.toFixed(2)}`).join(',')}`;
       if (key !== this.lastHud) {
         this.lastHud = key;
         this.onHud(snap);
@@ -1023,22 +1042,31 @@ export class Arena {
     const color = parseInt(this.stats.elementMeta.color.slice(1), 16);
     const hx = this.hero.x;
     const hz = this.hero.z;
+    const lv = this.stats.skillLevel;
+    const fxOpts = { radius, level: lv, evolved: this.stats.evolved };
+    this.skillCasts = (this.skillCasts || 0) + 1;
+    this.skillFlash = { t: 0, dur: 0.32, color }; // screen-edge bloom
     this.sfx?.skill?.(el);
 
     switch (s.kind) {
       case 'aura': {
-        // fire: a burn ring pulses around the dragon
-        this.spawnRing(hx, hz, color, 0.4, radius, 0.45);
+        // fire: a burn ring pulses around the dragon, then flame pillars erupt
+        this.spawnRing(hx, hz, color, 0.45, radius * 0.92, 0.3);
         const dmg = atk * s.mult * mult;
         this.damageArea(hx, hz, radius, dmg, { burn: 1.2 });
-        this.burst(hx, hz, 0.6, color, 8);
+        this.burst(hx, hz, 0.6, color, 8 + lv * 2);
+        this.skillfx?.cast('aura', hx, hz, fxOpts);
+        this.skillfx?.decal('scorch', hx, hz, radius * 0.85, 1.5);
+        this.camShake = Math.min(0.6, this.camShake + 0.05);
         break;
       }
       case 'blizzard': {
-        this.spawnRing(hx, hz, 0x8fe6ff, 0.6, radius, 1.6);
+        this.spawnRing(hx, hz, 0x8fe6ff, 0.6, radius * 0.96, 0.35);
         const dmg = atk * s.mult * mult;
-        this.damageArea(hx, hz, radius, dmg, { slow: s.slow });
-        this.burst(hx, hz, 1.0, 0x8fe6ff, 12);
+        this.damageArea(hx, hz, radius, dmg, { slow: s.slow + 0.03 * (lv - 1) });
+        this.burst(hx, hz, 1.0, 0x8fe6ff, 12 + lv * 2);
+        this.skillfx?.cast('blizzard', hx, hz, fxOpts);
+        this.skillfx?.decal('frost', hx, hz, radius * 1.02, 2.4);
         break;
       }
       case 'chain': {
@@ -1046,53 +1074,72 @@ export class Arena {
         const hit = new Set();
         let cur = this.nearestEnemy(hx, hz, radius);
         const pts = [];
-        for (let j = 0; j < s.jumps && cur; j++) {
-          const dmg = atk * s.mult * mult * Math.pow(0.85, j);
+        const targets = [];
+        const jumps = this.stats.skillJumps || s.jumps;
+        for (let j = 0; j < jumps && cur; j++) {
+          const dmg = atk * s.mult * mult * Math.pow(0.88, j);
           this.hitEnemy(cur, dmg, { crit: false, element: el });
           pts.push([from.x, 1.1, from.z], [cur.x, 1.0, cur.z]);
+          targets.push([cur.x, cur.z]);
           hit.add(cur);
           from = { x: cur.x, z: cur.z };
           cur = this.nearestEnemyExcluding(cur.x, cur.z, radius, hit);
         }
-        if (pts.length) this.drawBolts(pts, 0.28);
+        if (pts.length) this.drawBolts(pts, 0.3);
+        this.skillfx?.cast('chain', hx, hz, { ...fxOpts, targets });
+        this.skillfx?.decal('shadow', hx, hz, radius * 0.32, 1.1);
+        this.camShake = Math.min(0.6, this.camShake + 0.08);
         break;
       }
       case 'spores': {
-        this.spawnRing(hx, hz, 0xa6d37e, 0.5, radius, 0.9);
+        this.spawnRing(hx, hz, 0xa6d37e, 0.5, radius * 0.9, 0.26);
         const dmg = atk * s.mult * mult;
-        this.damageArea(hx, hz, radius, dmg, { poison: 2.0 });
-        this.burst(hx, hz, 0.8, 0xa6d37e, 7);
+        this.damageArea(hx, hz, radius, dmg, { poison: 2.0 + lv * 0.25 });
+        this.burst(hx, hz, 0.8, 0xa6d37e, 7 + lv * 2);
+        this.skillfx?.cast('spores', hx, hz, fxOpts);
+        this.skillfx?.decal('poison', hx, hz, radius * 0.95, 2.8);
         break;
       }
       case 'shield': {
-        const gain = this.maxHp * (s.shield * (this.stats.evolved ? 1.6 : 1));
+        const gain = this.maxHp * (s.shield * (1 + 0.15 * (lv - 1)) * (this.stats.evolved ? 1.6 : 1));
         this.shield = Math.min(this.maxHp * 0.8, this.shield + gain);
-        this.spawnRing(hx, hz, 0xffd35c, 0.5, radius, 0.8);
+        this.spawnRing(hx, hz, 0xffd35c, 0.5, radius * 0.9, 0.3);
         this.damageArea(hx, hz, radius, atk * s.mult * mult, { push: 2.5 });
-        this.burst(hx, hz, 1.0, 0xffd35c, 10);
+        this.burst(hx, hz, 1.0, 0xffd35c, 10 + lv * 2);
+        this.skillfx?.cast('shield', hx, hz, fxOpts);
+        this.skillfx?.decal('holy', hx, hz, radius * 0.8, 1.2);
         break;
       }
       case 'starburst': {
-        const rays = s.rays;
+        const rays = this.stats.skillRays || s.rays;
         for (let i = 0; i < rays; i++) {
           const a = (i / rays) * TAU + this.time;
-          this.spawnBeam(hx, hz, a, radius, 0.45);
-          this.damageRay(hx, hz, a, radius, 0.55, atk * s.mult * mult);
+          this.spawnBeam(hx, hz, a, radius, 0.5, 2.4);
+          this.damageRay(hx, hz, a, radius, 0.55 + 0.03 * (lv - 1), atk * s.mult * mult);
         }
         this.sfx?.zap?.();
+        this.skillfx?.cast('starburst', hx, hz, fxOpts);
+        this.skillfx?.decal('holy', hx, hz, radius * 0.6, 0.9);
+        this.camShake = Math.min(0.6, this.camShake + 0.05);
         break;
       }
       case 'shockwave': {
-        this.spawnRing(hx, hz, 0xffe6c2, 0.3, radius, 0.6);
-        this.damageArea(hx, hz, radius, atk * s.mult * mult, { push: s.push * (this.stats.evolved ? 1.6 : 1) });
-        this.burst(hx, hz, 0.5, 0xffe6c2, 14);
+        this.spawnRing(hx, hz, 0xffe6c2, 0.35, radius * 0.95, 0.36);
+        this.damageArea(hx, hz, radius, atk * s.mult * mult, {
+          push: s.push * (1 + 0.08 * (lv - 1)) * (this.stats.evolved ? 1.6 : 1),
+        });
+        this.burst(hx, hz, 0.5, 0xffe6c2, 14 + lv * 2);
+        this.skillfx?.cast('shockwave', hx, hz, fxOpts);
+        this.skillfx?.decal('holy', hx, hz, radius * 0.9, 1.4);
         break;
       }
       case 'haste': {
-        this.hasteT = 2.5 * (this.stats.evolved ? 1.6 : 1);
-        this.spawnRing(hx, hz, 0x9ff5dc, 0.3, radius * 1.3, 0.5);
+        this.hasteT = (2.5 + 0.4 * (lv - 1)) * (this.stats.evolved ? 1.6 : 1);
+        this.spawnRing(hx, hz, 0x9ff5dc, 0.35, radius * 1.15, 0.3);
         this.damageArea(hx, hz, radius, atk * s.mult * mult, {});
-        this.burst(hx, hz, 0.7, 0x9ff5dc, 10);
+        this.burst(hx, hz, 0.7, 0x9ff5dc, 10 + lv * 2);
+        this.skillfx?.cast('haste', hx, hz, fxOpts);
+        this.skillfx?.decal('wind', hx, hz, radius * 0.95, 1.3);
         break;
       }
       default:
@@ -2818,12 +2865,15 @@ export class Arena {
     this.levelupOpen = true;
     this.paused = true;
     this.sfx?.levelup?.();
-    const cards = rollCards(this.levels, this.level, this.rng, 3);
+    const cards = rollCards(this.levels, this.level, this.rng, 3, {
+      elementMeta: this.stats.elementMeta,
+    });
     this.onLevelUp(cards, this.level);
   }
 
   takeUpgrade(id) {
-    const def = UPGRADE_BY_ID[id];
+    // `skillLv` is the live element-skill card, not one of the static run cards
+    const def = id === 'skillLv' ? SKILL_LV_CARD : UPGRADE_BY_ID[id];
     if (!def) return;
     this.levels[id] = (this.levels[id] || 0) + 1;
     if (id === 'maxhp') {
@@ -2846,6 +2896,25 @@ export class Arena {
       this.paused = false;
       this.last = performance.now();
     }
+  }
+
+  /**
+   * Test/screenshot hook: pause the run and step only the spell FX by `sec`,
+   * so a capture always lands on the same frame of the animation.
+   */
+  stepSkillFx(sec = 0.2) {
+    const n = Math.max(0, Math.round(sec * 60));
+    for (let i = 0; i < n; i++) this.skillfx?.update(1 / 60);
+    this.paused = true;
+    return true;
+  }
+
+  /** Test/screenshot hook: set the element-skill level directly (1..5). */
+  setSkillLevel(n) {
+    this.levels.skillLv = clamp(Math.round(Number(n) || 1) - 1, 0, SKILL_LV_MAX - 1);
+    this.stats = computeStats(this.dragon, { perms: this.perms, run: { levels: this.levels } });
+    this.maxHp = this.stats.maxHp;
+    return this.stats.skillLevel;
   }
 
   /* ------------------------------------------------------- 3d fx helpers -- */
@@ -2954,17 +3023,22 @@ export class Arena {
       let pz = a[2];
       for (let k = 1; k <= segs; k++) {
         const t = k / segs;
-        const jitter = k === segs ? 0 : 0.35;
+        const jitter = k === segs ? 0 : 0.45;
         const nx = lerp(a[0], b[0], t) + (this.rng() - 0.5) * jitter;
         const ny = lerp(a[1], b[1], t) + (this.rng() - 0.5) * jitter;
         const nz = lerp(a[2], b[2], t) + (this.rng() - 0.5) * jitter;
-        if (i + 5 < this.boltPos.length) {
-          this.boltPos[i++] = px;
-          this.boltPos[i++] = py;
-          this.boltPos[i++] = pz;
-          this.boltPos[i++] = nx;
-          this.boltPos[i++] = ny;
-          this.boltPos[i++] = nz;
+        // three offset strokes make the bolt read as a thick arc from above
+        for (let w = -1; w <= 1; w++) {
+          const ox = w * 0.09;
+          const oz = w * 0.05;
+          if (i + 5 < this.boltPos.length) {
+            this.boltPos[i++] = px + ox;
+            this.boltPos[i++] = py + w * 0.05;
+            this.boltPos[i++] = pz + oz;
+            this.boltPos[i++] = nx + ox;
+            this.boltPos[i++] = ny + w * 0.05;
+            this.boltPos[i++] = nz + oz;
+          }
         }
         px = nx;
         py = ny;
@@ -2974,16 +3048,34 @@ export class Arena {
     for (; i < this.boltPos.length; i++) this.boltPos[i] = 0;
     this.boltGeo.attributes.position.needsUpdate = true;
     this.bolts.visible = true;
-    this.bolts.material.opacity = 0.9;
+    this.bolts.material.color.setHex(parseInt(this.stats.elementMeta.color.slice(1), 16));
+    this.bolts.material.opacity = 0.95;
     this.boltLife = dur;
+    // glow beads along the arcs so the lightning reads as energy, not a line
+    for (let s = 0; s < pts.length; s += 2) {
+      const a = pts[s];
+      const b = pts[s + 1];
+      for (let k = 1; k < 4; k++) {
+        const t = k / 4;
+        this.flare.emit(
+          lerp(a[0], b[0], t),
+          lerp(a[1], b[1], t),
+          lerp(a[2], b[2], t),
+          1.15,
+          parseInt(this.stats.elementMeta.color.slice(1), 16),
+          0.26,
+          1
+        );
+      }
+    }
   }
 
-  spawnBeam(x, z, angle, len, dur) {
+  spawnBeam(x, z, angle, len, dur, width = 1) {
     const beam = this.beams.children.find((b) => !b.visible) || this.beams.children[0];
     beam.visible = true;
     beam.position.set(x + Math.sin(angle) * len * 0.5, 1.0, z + Math.cos(angle) * len * 0.5);
     beam.rotation.set(0, angle, 0);
-    beam.scale.set(1, 1, len);
+    beam.scale.set(width, width * 0.9, len);
     beam.userData = { life: dur, max: dur, len };
     beam.material.color.setHex(parseInt(this.stats.elementMeta.color.slice(1), 16));
     beam.material.opacity = 0.9;
@@ -3105,6 +3197,13 @@ export class Arena {
       bossHpPct: bosses[0] ? bosses[0].hpPct : 0,
       haste: this.hasteT > 0 ? this.hasteT : 0,
       paused: this.paused,
+      // element-skill readout (HUD chip + tests)
+      skillName: this.stats.skillName,
+      skillIcon: this.stats.elementMeta.icon,
+      skillLevel: this.stats.skillLevel,
+      skillCasts: this.skillCasts || 0,
+      skillKind: this.stats.skill.kind,
+      skillColor: this.stats.elementMeta.color,
     };
   }
 
@@ -3149,6 +3248,20 @@ export class Arena {
     if (this.hero && this.hero.hurtFlash > 0) {
       const f = Math.min(1, this.hero.hurtFlash / 0.4);
       ctx.fillStyle = `rgba(255,40,70,${0.2 * f})`;
+      ctx.fillRect(0, 0, this.vw, this.vh);
+    }
+    // element-coloured bloom on every skill cast: the room flashes with the
+    // spell before the 3D layers take over
+    if (this.skillFlash) {
+      const f = Math.max(0, 1 - this.skillFlash.t / this.skillFlash.dur);
+      const css = this.stats.elementMeta.color;
+      const cx = this.vw * 0.5;
+      const cy = this.vh * 0.52;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(this.vw, this.vh) * 0.62);
+      g.addColorStop(0, hexA(css, 0));
+      g.addColorStop(0.62, hexA(css, 0.045 * f));
+      g.addColorStop(1, hexA(css, 0.3 * f * f));
+      ctx.fillStyle = g;
       ctx.fillRect(0, 0, this.vw, this.vh);
     }
     for (const d of this.damageNumbers) {
@@ -3293,6 +3406,11 @@ function lighten(hex, amount) {
   out = `#${c.getHexString()}`;
   _lightCache.set(key, out);
   return out;
+}
+
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
 function mulberry32(a) {

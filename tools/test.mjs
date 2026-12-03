@@ -257,7 +257,9 @@ await phase('모바일 — 자동 공격 · 처치 · 젬 · 레벨업 3택', MO
 
   const firstId = await page.getAttribute('#luCards .lucard', 'data-id');
   await page.click('#luCards .lucard');
-  await page.waitForFunction(() => window.__dragonSurvivor.state().battle.levelupOpen === false, null, { timeout: 8000 });
+  // a queued level can reopen the modal before a poll sees it closed, so give
+  // the pick a beat instead of requiring a closed window
+  await page.waitForTimeout(600);
   // a big XP grant can queue several levels: drain them one card at a time
   for (let i = 0; i < 12; i++) {
     const st = await page.evaluate(() => window.__dragonSurvivor.state().battle);
@@ -325,7 +327,12 @@ await phase('모바일 — 영구 강화 구매', MOBILE, async ({ page, errors,
   await page.evaluate(() => window.__dragonSurvivor.setTab('upgrade'));
   await page.waitForTimeout(400);
   const rows = await page.$$eval('#upList .up', (els) => els.length);
-  ok(rows === 6, `영구 강화 6종 (${rows})`);
+  ok(rows === 9, `영구 강화 9종 (${rows})`);
+  const ids = await page.$$eval('#upList .up', (els) => els.map((e) => e.dataset.id));
+  ok(
+    ['skillPower', 'skillSize', 'skillCd'].every((id) => ids.includes(id)),
+    `속성 스킬 전용 강화 3종 (${ids.slice(6).join(', ')})`
+  );
   const goldBefore = await page.evaluate(() => window.__dragonSurvivor.state().gold);
   const atkBefore = await page.$eval('#upList .up[data-id="atk"] .up-lv', (e) => e.textContent);
   await page.click('#upList .up[data-id="atk"] .up-buy');
@@ -1299,6 +1306,251 @@ await phase('모바일 — 예정된 보스 2마리 → 실제 클리어·해금
   ok(unlockedCard === true, '홈 사다리에서 S5가 열림');
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
 });
+
+
+/* ------------------------------------------------- 17. element skill level -- */
+await phase('모바일 — 속성 스킬 레벨업 (전투 중 Lv.1 → Lv.5)', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  const equipped = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    for (let i = 0; i < 60; i++) {
+      const id = A.dev.hatch('fire');
+      if (A.dev.dragonElement(id) === 'fire') {
+        A.equipDragon(id);
+        A.startBattle();
+        return true;
+      }
+    }
+    return false;
+  });
+  ok(equipped, '불꽃 드래곤으로 출격');
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.2, null, { timeout: 25000 });
+  await page.evaluate(() => window.__dragonSurvivor.dev.setHp(999999));
+
+  const hud = await page.evaluate(() => ({
+    name: document.querySelector('#hudSkillName').textContent,
+    lv: document.querySelector('#hudSkillLv').textContent,
+  }));
+  ok(/작열의 오라/.test(hud.name), `전장 HUD에 속성 스킬 이름 (${hud.name})`);
+  ok(/Lv\.1/.test(hud.lv), `전장 HUD에 스킬 레벨 (${hud.lv})`);
+
+  const base = await page.evaluate(() => window.__dragonSurvivor.dev.skillInfo());
+  // a level-up always offers the element skill itself
+  await page.evaluate(() => {
+    document.querySelector('#luCards').innerHTML = '';
+    window.__dragonSurvivor.dev.grantXp(60);
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#levelup').classList.contains('open') &&
+      document.querySelectorAll('#luCards .lucard').length === 3,
+    null,
+    { timeout: 12000 }
+  );
+  const cards = await page.$$eval('#luCards .lucard', (els) =>
+    els.map((e) => ({
+      id: e.dataset.id,
+      title: e.querySelector('.lu-card-title').textContent,
+      desc: e.querySelector('.lu-card-desc').textContent,
+      lv: e.querySelector('.lu-lv').textContent,
+      tier: e.className,
+    }))
+  );
+  const card = cards.find((c) => c.id === 'skillLv');
+  ok(!!card, `레벨업 3택에 속성 스킬 카드 (${cards.map((c) => c.id).join(', ')})`);
+  ok(card && /작열의 오라/.test(card.title), `카드에 스킬 이름 (${card && card.title})`);
+  ok(card && /Lv\.1 → 2/.test(card.lv), `카드에 현재→다음 레벨 (${card && card.lv})`);
+  ok(card && /위력 \+28%/.test(card.desc), `카드에 구체적 강화 내용 (${card && card.desc})`);
+  ok(card && /tier-element/.test(card.tier), '속성 스킬 전용 카드 스타일');
+
+  await page.click('#luCards .lucard[data-id="skillLv"]');
+  await page.waitForTimeout(500);
+  const after = await page.evaluate(() => ({
+    levels: window.__dragonSurvivor.state().levels,
+    skill: window.__dragonSurvivor.dev.skillInfo(),
+    hudLv: document.querySelector('#hudSkillLv').textContent,
+  }));
+  ok(after.levels.skillLv === 1 && after.skill.level === 2, `스킬 Lv.2 적용 (${after.skill.level})`);
+  ok(after.skill.mult > base.mult, `위력 상승 (${base.mult.toFixed(2)} → ${after.skill.mult.toFixed(2)})`);
+  ok(after.skill.radius > base.radius, `범위 상승 (${base.radius.toFixed(2)} → ${after.skill.radius.toFixed(2)})`);
+  ok(after.skill.cd < base.cd, `쿨타임 감소 (${base.cd.toFixed(2)}s → ${after.skill.cd.toFixed(2)}s)`);
+
+  // drain any queued levels, then the HUD catches up once the battle resumes
+  for (let i = 0; i < 10; i++) {
+    const open = await page.$eval('#levelup', (e) => e.classList.contains('open'));
+    if (!open) break;
+    await page.click('#luCards .lucard');
+    await page.waitForTimeout(320);
+  }
+  const hudAfter = await page.evaluate(async () => {
+    const A = window.__dragonSurvivor;
+    const want = `Lv.${A.dev.skillInfo().level}`;
+    for (let i = 0; i < 40; i++) {
+      if (document.querySelector('#hudSkillLv').textContent === want) break;
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    return { shown: document.querySelector('#hudSkillLv').textContent, want, level: A.dev.skillInfo().level };
+  });
+  ok(hudAfter.shown === hudAfter.want, `HUD 레벨이 실제 스킬 레벨과 일치 (${hudAfter.shown} / Lv.${hudAfter.level})`);
+  const top = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    A.dev.setSkillLevel(5);
+    return A.dev.skillInfo();
+  });
+  ok(top.level === 5, `Lv.5 도달 (${top.level})`);
+  ok(top.mult > after.skill.mult && top.cd < after.skill.cd, `레벨업이 실제 수치에 반영 (위력 ${top.mult.toFixed(2)}, 쿨 ${top.cd.toFixed(2)}s)`);
+
+  await page.evaluate(() => {
+    document.querySelector('#luCards').innerHTML = '';
+    window.__dragonSurvivor.dev.grantXp(600);
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#levelup').classList.contains('open') &&
+      document.querySelectorAll('#luCards .lucard').length === 3,
+    null,
+    { timeout: 12000 }
+  );
+  const maxCards = await page.$$eval('#luCards .lucard', (els) => els.map((e) => e.dataset.id));
+  ok(!maxCards.includes('skillLv'), `Lv.5 이후에는 스킬 카드가 나오지 않음 (${maxCards.join(', ')})`);
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* -------------------------------------------- 18. skill permanent upgrades -- */
+await phase('모바일 — 속성 스킬 영구 강화 · 구세이브 하위호환', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  // plant a save from the build before the element-skill upgrades existed
+  const oldSave = await page.evaluate(() => {
+    const old = {
+      v: 1,
+      gold: 4000,
+      gems: 50,
+      perms: { atk: 3, aspd: 1, hp: 2, move: 1, magnet: 1, gold: 2 },
+      dragons: [],
+      nextSerial: 1,
+      activeId: null,
+      best: { time: 42, wave: 2, kills: 9, level: 4 },
+      runs: 3,
+      wins: 1,
+      pulls: 2,
+      pending: [],
+      progress: { cleared: 2, selected: 2 },
+    };
+    localStorage.setItem('dragon-survivor.save.v1', JSON.stringify(old));
+    return old;
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__dragonSurvivor?.ready === true, null, { timeout: 30000 });
+  const loaded = await page.evaluate(() => window.__dragonSurvivor.state());
+  ok(loaded.perms.atk === 3 && loaded.perms.gold === 2, `구세이브의 기존 강화 유지 (atk ${loaded.perms.atk})`);
+  ok(loaded.perms.skillPower === 0 && loaded.perms.skillSize === 0 && loaded.perms.skillCd === 0, '새 강화 항목은 0으로 시작');
+  ok(loaded.progress.cleared === 2 && loaded.best.time === 42, '구세이브 진행도·기록 유지');
+  ok(loaded.gold === oldSave.gold, `골드 유지 (${loaded.gold})`);
+
+  const statsBefore = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    const st = A.dev.statsApi.computeStats(A.meta.activeDragon(), { perms: { ...A.meta.perms } });
+    return { mult: st.skillMult, radius: st.skill.radius * st.skillRadius, cd: st.skill.cd * st.skillCd };
+  });
+  const bought = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    const out = [];
+    out.push(A.buyUpgrade('skillPower'), A.buyUpgrade('skillPower'), A.buyUpgrade('skillPower'));
+    out.push(A.buyUpgrade('skillSize'), A.buyUpgrade('skillSize'));
+    out.push(A.buyUpgrade('skillCd'), A.buyUpgrade('skillCd'));
+    return { out, perms: A.state().perms };
+  });
+  ok(bought.out.every(Boolean), '속성 스킬 강화 구매 성공');
+  ok(bought.perms.skillPower === 3, `속성 스킬 위력 Lv.3 (${bought.perms.skillPower})`);
+  const statsAfter = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    const st = A.dev.statsApi.computeStats(A.meta.activeDragon(), { perms: { ...A.meta.perms } });
+    return { mult: st.skillMult, radius: st.skill.radius * st.skillRadius, cd: st.skill.cd * st.skillCd };
+  });
+  ok(statsAfter.mult > statsBefore.mult, `영구 위력이 전투 수치에 반영 (${statsBefore.mult.toFixed(2)} → ${statsAfter.mult.toFixed(2)})`);
+  ok(statsAfter.radius > statsBefore.radius, `영구 범위 반영 (${statsBefore.radius.toFixed(2)} → ${statsAfter.radius.toFixed(2)})`);
+  ok(statsAfter.cd < statsBefore.cd, `영구 쿨감 반영 (${statsBefore.cd.toFixed(2)}s → ${statsAfter.cd.toFixed(2)}s)`);
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ------------------------------------------------ 19/20. every element fx -- */
+const ELEMENT_FX = [
+  ['fire', 'fire', 'aura'],
+  ['ice', 'ice', 'blizzard'],
+  ['thunder', 'thunder', 'chain'],
+  ['forest', 'forest', 'spores'],
+  ['gold', 'golden', 'shield'],
+  ['diamond', 'diamond', 'starburst'],
+  ['white', 'white', 'shockwave'],
+  ['spotted', 'spotted', 'haste'],
+];
+
+async function runElementFx(page, element, egg, kind) {
+  const equipped = await page.evaluate(
+    ([el, eggId]) => {
+      const A = window.__dragonSurvivor;
+      for (let i = 0; i < 60; i++) {
+        const id = A.dev.hatch(eggId);
+        if (A.dev.dragonElement(id) === el) {
+          A.equipDragon(id);
+          return true;
+        }
+      }
+      return false;
+    },
+    [element, egg]
+  );
+  if (!equipped) {
+    ok(false, `${element}: 드래곤 확보`);
+    return;
+  }
+  await page.evaluate(() => window.__dragonSurvivor.startBattle());
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.15, null, { timeout: 25000 });
+  await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    A.dev.setHp(1e9);
+    A.dev.setSkillLevel(5);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      A.dev.spawnEnemyAt('slime', Math.cos(a) * 2.5, Math.sin(a) * 2.5);
+    }
+    A.dev.castSkillNow();
+  });
+  const fx = await page.evaluate(() => window.__dragonSurvivor.dev.skillFx());
+  const info = await page.evaluate(() => window.__dragonSurvivor.dev.skillInfo());
+  ok(fx.element === element, `${element}: 이펙트 세트 로드 (${fx.element})`);
+  ok(fx.rigs >= 1 && fx.kinds.includes(kind), `${element}: ${kind} 리그 생성 (${fx.kinds.join(',')})`);
+  ok(fx.shards > 0, `${element}: 파편/불씨 레이어 (${fx.shards})`);
+  ok(fx.decals >= 1, `${element}: 바닥 잔상 (${fx.decals})`);
+  if (kind === 'chain') ok(fx.strikes >= 1, `${element}: 낙뢰 지점 (${fx.strikes})`);
+  ok(info.level === 5, `${element}: 스킬 Lv.5 (${info.level})`);
+
+  // pooled: casting again must not add scene nodes (no per-cast allocation)
+  const nodes = await page.evaluate(() => window.__dragonSurvivor.arena.scene.children.length);
+  const afterBurst = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    for (let i = 0; i < 10; i++) A.dev.castSkillNow();
+    return A.arena.scene.children.length;
+  });
+  ok(afterBurst === nodes, `${element}: 반복 시전에도 씬 노드 수 일정 (${nodes} → ${afterBurst})`);
+
+  // lifetime end returns every slot to the pool
+  await page.evaluate(() => window.__dragonSurvivor.dev.stepSkillFx(4));
+  const ended = await page.evaluate(() => window.__dragonSurvivor.dev.skillFx());
+  ok(
+    ended.rigs === 0 && ended.strikes === 0 && ended.decals === 0,
+    `${element}: 수명 종료 후 전부 정리 (rig ${ended.rigs} / strike ${ended.strikes} / decal ${ended.decals})`
+  );
+  await page.evaluate(() => window.__dragonSurvivor.leaveBattle());
+}
+
+for (const [element, egg, kind] of ELEMENT_FX) {
+  await phase(`모바일 — ${element} 속성 스킬 이펙트 (${kind})`, MOBILE, async ({ page, errors, goto }) => {
+    await goto();
+    await runElementFx(page, element, egg, kind);
+    ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+  });
+}
 
 /* ---------------------------------------------------------------- verdict -- */
 console.log('\n============================');

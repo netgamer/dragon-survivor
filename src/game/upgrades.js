@@ -122,17 +122,62 @@ export const RUN_UPGRADES = [
 
 export const UPGRADE_BY_ID = Object.fromEntries(RUN_UPGRADES.map((u) => [u.id, u]));
 
+/** The element skill itself can be raised Lv.1 → Lv.5 inside a run. */
+export const SKILL_LV_MAX = 5;
+export const SKILL_LV_DAMAGE = 0.28;
+export const SKILL_LV_RADIUS = 0.1;
+export const SKILL_LV_CDR = 0.06;
+
+/** What one element-skill level adds, in the words of that element. */
+const SKILL_LV_GAIN = {
+  aura: '위력 +28% · 범위 +10% · 불기둥 +1',
+  blizzard: '위력 +28% · 범위 +10% · 얼음 파편 +4',
+  chain: '위력 +28% · 연쇄 +1 · 범위 +10%',
+  spores: '위력 +28% · 범위 +10% · 포자 +3',
+  shield: '보호막 +15% · 위력 +28% · 범위 +10%',
+  starburst: '위력 +28% · 광선 +1 · 범위 +10%',
+  shockwave: '위력 +28% · 밀치기 +8% · 범위 +10%',
+  haste: '가속 지속 +0.4초 · 위력 +28% · 범위 +10%',
+};
+
+/**
+ * The live card for the dragon's own element skill. It is built per level-up so
+ * the card always names the concrete gain the next level gives.
+ */
+export function elementSkillCard(elementMeta, skillLevel) {
+  const next = Math.min(SKILL_LV_MAX, skillLevel + 1);
+  const kind = elementMeta?.skill?.kind;
+  return {
+    id: 'skillLv',
+    icon: elementMeta?.icon || '✨',
+    title: elementMeta?.skillName || '속성 스킬',
+    desc: SKILL_LV_GAIN[kind] || '위력 +28% · 범위 +10%',
+    lvLabel: `Lv.${skillLevel} → ${next}`,
+    tag: elementMeta ? `${elementMeta.ko} 속성` : '속성 스킬',
+    color: elementMeta?.color || '#ffd35c',
+    max: SKILL_LV_MAX,
+    tier: 'element',
+    element: true,
+  };
+}
+
 /**
  * Three distinct cards the player can actually take right now.
- * `evolve` is prioritised once it unlocks so the skill evolution is felt.
+ * The dragon's element skill is always offered until it hits Lv.5 (the user
+ * asked for a visible skill-upgrade path), and `evolve` is prioritised once it
+ * unlocks so the skill evolution is felt too.
  */
-export function rollCards(levels, level, rand = Math.random, count = 3) {
+export function rollCards(levels, level, rand = Math.random, count = 3, ctx = {}) {
   const pool = RUN_UPGRADES.filter((u) => {
     if ((levels[u.id] || 0) >= u.max) return false;
     if (u.minLevel && level < u.minLevel) return false;
     return true;
   });
   const picked = [];
+  if (ctx.elementMeta) {
+    const skillLevel = 1 + (levels.skillLv || 0);
+    if (skillLevel < SKILL_LV_MAX) picked.push(elementSkillCard(ctx.elementMeta, skillLevel));
+  }
   const evolve = pool.find((u) => u.id === 'evolve');
   if (evolve) {
     picked.push(evolve);
@@ -146,6 +191,7 @@ export function rollCards(levels, level, rand = Math.random, count = 3) {
   // never hand out fewer than the pool allows; fill with a repeatable fallback
   while (picked.length < count) picked.push(UPGRADE_BY_ID.gold);
   return picked.slice(0, count);
+
 }
 
 /** XP needed to reach the next level. */

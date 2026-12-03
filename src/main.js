@@ -97,6 +97,10 @@ const el = {
   runGold: $('#runGold'),
   pauseBtn: $('#pauseBtn'),
   bossGroup: $('#bossGroup'),
+  skillChip: $('#skillChip'),
+  hudSkillIcon: $('#hudSkillIcon'),
+  hudSkillName: $('#hudSkillName'),
+  hudSkillLv: $('#hudSkillLv'),
   stageStrip: $('#stageStrip'),
   stageTag: $('#stageTag'),
   stageDesc: $('#stageDesc'),
@@ -844,6 +848,8 @@ function leaveBattle() {
   }
 }
 
+let lastSkillCasts = -1;
+
 function updateHud(s) {
   if (!s) return;
   const hpPct = Math.max(0, Math.min(1, s.hp / Math.max(1, s.maxHp)));
@@ -857,6 +863,19 @@ function updateHud(s) {
   el.waveChip.textContent = `S${s.stage} · 웨이브 ${s.wave}`;
   el.killChip.textContent = `☠ ${s.kills}`;
   el.runGold.textContent = `💰 ${s.gold}  💎 ${s.gems}`;
+  // element skill card: name + level, pulsing on every cast
+  if (el.skillChip && s.skillName) {
+    el.skillChip.style.setProperty('--el', s.skillColor || '#ffd35c');
+    if (el.hudSkillIcon) el.hudSkillIcon.textContent = s.skillIcon || '✨';
+    if (el.hudSkillName) el.hudSkillName.textContent = s.skillName;
+    if (el.hudSkillLv) el.hudSkillLv.textContent = `Lv.${s.skillLevel || 1}`;
+    if (s.skillCasts !== undefined && s.skillCasts !== lastSkillCasts) {
+      lastSkillCasts = s.skillCasts;
+      el.skillChip.classList.remove('cast');
+      void el.skillChip.offsetWidth;
+      el.skillChip.classList.add('cast');
+    }
+  }
   const bossOn = s.bosses && s.bosses.length > 0;
   const sig = bossOn ? s.bosses.map((b) => `${b.kind}:${b.name}`).join('|') : '';
   if (sig !== lastBossSig) {
@@ -888,11 +907,11 @@ function showLevelUp(cards, level) {
   el.levelup.setAttribute('aria-hidden', 'false');
   el.luCards.innerHTML = cards
     .map(
-      (c, i) => `<button class="lucard tier-${c.tier}" type="button" data-id="${c.id}" style="--i:${i}">
+      (c, i) => `<button class="lucard tier-${c.tier}" type="button" data-id="${c.id}" style="--i:${i}${c.color ? `;--el:${c.color}` : ''}">
         <span class="lu-icon">${c.icon}</span>
         <span class="lu-card-title">${c.title}</span>
         <span class="lu-card-desc">${c.desc}</span>
-        <span class="lu-lv">${c.id === 'evolve' ? '각성' : `Lv ${(arena?.levels[c.id] || 0) + 1}/${c.max}`}</span>
+        <span class="lu-lv">${c.lvLabel || (c.id === 'evolve' ? '각성' : `Lv ${(arena?.levels[c.id] || 0) + 1}/${c.max}`)}</span>
       </button>`
     )
     .join('');
@@ -1237,7 +1256,12 @@ function battleState() {
       maxHp: arena.stats.maxHp,
       crit: arena.stats.crit,
       element: arena.stats.element,
+      skillLevel: arena.stats.skillLevel,
+      skillMult: arena.stats.skillMult,
+      skillRadius: arena.stats.skillRadius,
+      skillCd: arena.stats.skillCd,
     },
+    skillCasts: arena.skillCasts || 0,
     ok: arena.ok,
   };
 }
@@ -1502,6 +1526,35 @@ window.__dragonSurvivor = {
       for (const b of list) arena.hitEnemy(b, 1e12, {});
       return true;
     },
+    /** Fire the element skill right now (screenshots / effect tests). */
+    castSkillNow: () => {
+      if (!arena) return false;
+      arena.castSkill();
+      return true;
+    },
+    setSkillLevel: (n) => (arena ? arena.setSkillLevel(n) : 0),
+    stepSkillFx: (sec) => (arena ? arena.stepSkillFx(sec) : false),
+    resumeBattle: () => {
+      if (arena) {
+        arena.paused = false;
+        arena.last = performance.now();
+      }
+      return true;
+    },
+    skillFx: () => (arena?.skillfx ? arena.skillfx.info() : null),
+    skillInfo: () =>
+      arena
+        ? {
+            name: arena.stats.skillName,
+            kind: arena.stats.skill.kind,
+            level: arena.stats.skillLevel,
+            mult: arena.stats.skillMult,
+            radius: arena.stats.skill.radius * arena.stats.skillRadius,
+            cd: arena.stats.skill.cd * arena.stats.skillCd,
+            jumps: arena.stats.skillJumps,
+            rays: arena.stats.skillRays,
+          }
+        : null,
     finish: (win) => {
       if (arena) arena.finish(!!win, 'dev');
     },

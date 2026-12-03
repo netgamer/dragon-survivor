@@ -171,7 +171,11 @@ export function computeStats(dragon, { perms = {}, run = null } = {}) {
     sum('aspd') + perm('aspd', PERM_UPGRADES_UNIT.aspd) + lv('aspd') * 0.15 + (r.haste || 0);
   const moveBonus = sum('move') + perm('move', PERM_UPGRADES_UNIT.move) + lv('move') * 0.12;
   const critBonus = sum('crit') + lv('crit') * 0.07;
-  const skillBonus = sum('skill') + lv('skill') * 0.25;
+  // element-skill mastery: run cards (skillLv) grow the skill itself, the
+  // 強化 tab adds permanent power / area / cooldown on top
+  const skillLv = 1 + lv('skillLv');
+  const skillBonus =
+    sum('skill') + lv('skill') * 0.25 + perm('skillPower', PERM_UPGRADES_UNIT.skillPower);
   const goldBonus = sum('gold') + perm('gold', PERM_UPGRADES_UNIT.gold) + lv('gold') * 0.25;
 
   const baseHp = meta.base.hp * rar * (1 + hpBonus);
@@ -191,9 +195,17 @@ export function computeStats(dragon, { perms = {}, run = null } = {}) {
     // the overhead battlefield is ~1.5× wider on screen than the old quarter
     // view, so the base pickup magnet reaches a little further in world units
     magnet: 4.2 * (1 + perm('magnet', PERM_UPGRADES_UNIT.magnet) + lv('magnet') * 0.35),
-    skillMult: 1 + skillBonus,
-    skillRadius: 1 + lv('skillSize') * 0.18,
-    skillCd: Math.max(0.45, 1 - lv('cdr') * 0.08),
+    skillMult: (1 + skillBonus) * (1 + 0.28 * (skillLv - 1)),
+    skillRadius:
+      (1 + lv('skillSize') * 0.18 + perm('skillSize', PERM_UPGRADES_UNIT.skillSize)) *
+      (1 + 0.1 * (skillLv - 1)),
+    skillCd: Math.max(
+      0.4,
+      (1 - lv('cdr') * 0.08) *
+        (1 - perm('skillCd', PERM_UPGRADES_UNIT.skillCd)) *
+        (1 - 0.06 * (skillLv - 1))
+    ),
+    skillLevel: skillLv,
     goldMul: 1 + goldBonus,
     xpMul: 1 + lv('gold') * 0.1,
     pierce: lv('pierce'),
@@ -202,6 +214,9 @@ export function computeStats(dragon, { perms = {}, run = null } = {}) {
     evolved: lv('evolve') > 0,
     attackRange: 13,
     skill: meta.skill,
+    // level-scaled counts for the multi-target skills
+    skillJumps: (meta.skill.jumps || 0) + Math.round((skillLv - 1) * 1.0),
+    skillRays: (meta.skill.rays || 0) + (skillLv - 1),
     basicName: meta.basicName,
     skillName: meta.skillName,
   };
