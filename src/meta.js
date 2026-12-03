@@ -112,6 +112,93 @@ export function permCost(def, level) {
   return Math.round(raw / 10) * 10;
 }
 
+/* ---------------------------------------------------- dragon growth (lv) -- */
+
+/**
+ * Every dragon grows on its own. Two things are kept per dragon id:
+ *  - its 9 강화 levels (`Meta.dragonUpgrades[id]`), bought with gold
+ *  - its battle XP, which raises its own level (`dragon.xp`)
+ * A level gives a small bonus to atk / max HP / skill power, so a dragon the
+ * player actually takes into battle slowly gets stronger than a fresh hatch
+ * of the same rarity and parts.
+ */
+export const DRAGON_LEVEL_MAX = 30;
+const LEVEL_XP_BASE = 120;
+const LEVEL_XP_GROWTH = 1.22;
+/** +1.2% atk / max HP / skill power per level above 1 (Lv.30 → +34.8%). */
+export const LEVEL_STAT_UNIT = 0.012;
+
+/** XP needed to go from `level` to `level + 1`. */
+export function levelXpNeed(level) {
+  const lv = Math.max(1, Math.floor(Number(level) || 1));
+  return Math.round(LEVEL_XP_BASE * Math.pow(LEVEL_XP_GROWTH, lv - 1));
+}
+
+export function dragonXp(dragon) {
+  return Math.max(0, Math.floor(Number(dragon && dragon.xp) || 0));
+}
+
+/** Level + progress toward the next one, walked from the stored XP. */
+export function dragonLevelInfo(dragon) {
+  let level = 1;
+  let into = dragonXp(dragon);
+  let need = levelXpNeed(1);
+  while (level < DRAGON_LEVEL_MAX && into >= need) {
+    into -= need;
+    level += 1;
+    need = levelXpNeed(level);
+  }
+  const maxed = level >= DRAGON_LEVEL_MAX;
+  return {
+    level,
+    xp: dragonXp(dragon),
+    into: maxed ? 0 : into,
+    need: maxed ? 0 : need,
+    pct: maxed ? 1 : Math.min(1, into / need),
+    maxed,
+  };
+}
+
+export function dragonLevel(dragon) {
+  return dragonLevelInfo(dragon).level;
+}
+
+/** Stat multiplier from the dragon's own level. */
+export function levelStatMul(level) {
+  return 1 + Math.max(0, Math.floor(Number(level) || 1) - 1) * LEVEL_STAT_UNIT;
+}
+
+/** Battle XP one finished run gives the dragon that fought it. */
+export function runXpGain({ kills = 0, time = 0, wave = 1, win = false } = {}) {
+  const raw =
+    (Number(kills) || 0) + (Number(time) || 0) / 2 + (Number(wave) || 1) * 4 + (win ? 80 : 0);
+  return Math.max(1, Math.round(raw));
+}
+
+/** Add battle XP to a stored dragon (mutates `dragon.xp`). */
+export function addDragonXp(dragon, gain) {
+  if (!dragon) return { before: 1, after: 1, gained: 0, leveled: false };
+  const before = dragonLevel(dragon);
+  const added = Math.max(0, Math.round(Number(gain) || 0));
+  dragon.xp = dragonXp(dragon) + added;
+  const after = dragonLevel(dragon);
+  return { before, after, gained: added, leveled: after > before };
+}
+
+/** Read-only bucket for dragons that have never been upgraded. */
+const NO_UPGRADES = Object.freeze({});
+
+/** Only the non-zero levels are kept, clamped to each upgrade's max. */
+function cleanUpgradeMap(map) {
+  if (!map || typeof map !== 'object') return null;
+  const out = {};
+  for (const def of PERM_UPGRADES) {
+    const v = clampInt(map[def.id], def.max);
+    if (v > 0) out[def.id] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 function mulberry32(a) {
   return function () {
     a |= 0;
@@ -128,7 +215,7 @@ export class Meta {
   constructor() {
     this.gold = START_GOLD;
     this.gems = START_GEMS;
-    this.perms = {};
+    this.dragonUpgrades = {};
     this.dragons = [];
     this.nextSerial = 1;
     this.activeId = null;
@@ -154,14 +241,11 @@ export class Meta {
     if (stored && typeof stored === 'object') {
       this.gold = Math.max(0, Math.floor(Number(stored.gold) || 0));
       this.gems = Math.max(0, Math.floor(Number(stored.gems) || 0));
-      this.perms = {};
-      // new upgrade ids simply start at 0 on an older save (full backward
-      // compatibility: every id is re-read here, unknown ones are ignored)
-      for (const d of PERM_UPGRADES) {
-        this.perms[d.id] = clampInt(stored.perms && stored.perms[d.id], d.max);
-      }
       this.dragons = Array.isArray(stored.dragons)
-        ? stored.dragons.filter((d) => d && d.parts && d.egg).slice(0, MAX_DRAGONS)
+        ? stored.dragons
+            .filter((d) => d && d.parts && d.egg)
+            .slice(0, MAX_DRAGONS)
+            .map((d) => ({ ...d, xp: Math.max(0, Math.floor(Number(d.xp) || 0)) }))
         : [];
       this.nextSerial = Math.max(1, Math.floor(Number(stored.nextSerial) || this.dragons.length + 1));
       this.activeId = stored.activeId || null;
@@ -190,7 +274,33 @@ export class Meta {
       );
       this.activeId = best ? best.id : null;
     }
+    this.loadUpgrades(stored);
     this.save();
+  }
+
+  /**
+   * Per-dragon 강화 levels. Saves from before this existed kept one shared
+   * `perms` map; that map is handed intact to the dragon the player was taking
+   * into battle, so nothing the player bought is lost by the migration.
+   */
+  loadUpgrades(stored) {
+    this.dragonUpgrades = {};
+    const buckets = stored && stored.dragonUpgrades;
+    if (buckets && typeof buckets === 'object') {
+      for (const dragon of this.dragons) {
+        const clean = cleanUpgradeMap(buckets[dragon.id]);
+        if (clean) this.dragonUpgrades[dragon.id] = clean;
+      }
+      return;
+    }
+    const target = this.activeDragon() || this.dragons[0];
+    const clean = cleanUpgradeMap(stored && stored.perms);
+    if (target && clean) this.dragonUpgrades[target.id] = clean;
+  }
+
+  /** The active dragon's 강화 map (kept for the combat/stat call sites). */
+  get perms() {
+    return this.upgradesOf(this.activeId);
   }
 
   save() {
@@ -198,10 +308,10 @@ export class Meta {
       localStorage.setItem(
         KEY,
         JSON.stringify({
-          v: 1,
+          v: 2,
           gold: this.gold,
           gems: this.gems,
-          perms: this.perms,
+          dragonUpgrades: this.dragonUpgrades,
           dragons: this.dragons.slice(0, MAX_DRAGONS),
           nextSerial: this.nextSerial,
           activeId: this.activeId,
@@ -239,6 +349,8 @@ export class Meta {
       parts: { ...hatch.parts },
       rarity: hatch.rarity,
       affinity: typeof hatch.affinity === 'number' ? hatch.affinity : 1,
+      /** Battle XP this dragon earned on its own (new dragons start at Lv.1). */
+      xp: 0,
       ts: Date.now(),
     };
     this.dragons.unshift(dragon);
@@ -308,24 +420,41 @@ export class Meta {
 
   /* ------------------------------------------------------------- upgrades -- */
 
-  permLevel(id) {
-    return this.perms[id] || 0;
+  /** One dragon's 강화 map (never mutated for dragons that have none). */
+  upgradesOf(dragonId) {
+    return (dragonId && this.dragonUpgrades[dragonId]) || NO_UPGRADES;
   }
 
-  permNextCost(id) {
+  /** Sum of the 9 강화 levels — the `+N` shown on cards. */
+  upgradeTotal(dragonId = this.activeId) {
+    const map = this.upgradesOf(dragonId);
+    return PERM_UPGRADES.reduce((s, def) => s + (map[def.id] || 0), 0);
+  }
+
+  permLevel(id, dragonId = this.activeId) {
+    return this.upgradesOf(dragonId)[id] || 0;
+  }
+
+  permNextCost(id, dragonId = this.activeId) {
     const def = PERM_BY_ID[id];
     if (!def) return Infinity;
-    if (this.permLevel(id) >= def.max) return Infinity;
-    return permCost(def, this.permLevel(id));
+    const lv = this.permLevel(id, dragonId);
+    if (lv >= def.max) return Infinity;
+    return permCost(def, lv);
   }
 
-  buyPerm(id) {
+  buyPerm(id, dragonId = this.activeId) {
     const def = PERM_BY_ID[id];
-    if (!def) return false;
-    const cost = this.permNextCost(id);
-    if (!Number.isFinite(cost) || this.gold < cost) return false;
+    const dragon = this.findDragon(dragonId);
+    if (!def || !dragon) return false;
+    const lv = this.permLevel(id, dragon.id);
+    if (lv >= def.max) return false;
+    const cost = permCost(def, lv);
+    if (this.gold < cost) return false;
     this.gold -= cost;
-    this.perms[id] = this.permLevel(id) + 1;
+    const bucket = this.dragonUpgrades[dragon.id] || (this.dragonUpgrades[dragon.id] = {});
+    // mutate in place: an open arena holds this same map
+    bucket[id] = lv + 1;
     this.save();
     return true;
   }
@@ -386,7 +515,7 @@ export class Meta {
     }
     this.gold = START_GOLD;
     this.gems = START_GEMS;
-    this.perms = {};
+    this.dragonUpgrades = {};
     this.dragons = [];
     this.nextSerial = 1;
     this.activeId = null;

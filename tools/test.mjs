@@ -1473,6 +1473,234 @@ await phase('모바일 — 속성 스킬 영구 강화 · 구세이브 하위호
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
 });
 
+/* ----------------------------------------- 19. per-dragon 강화 & level -- */
+await phase('모바일 — 드래곤별 개별 강화·레벨 분리', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  const ids = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    A.dev.addGold(30000);
+    const a = A.meta.activeDragon().id;
+    const b = A.dev.hatch('fire');
+    A.equipDragon(a);
+    return { a, b };
+  });
+  ok(ids.a !== ids.b, '드래곤 A(출격)·B(새 알) 확보');
+
+  await page.evaluate(() => window.__dragonSurvivor.setTab('upgrade'));
+  await page.waitForTimeout(400);
+  const target0 = await page.evaluate(() => window.__dragonSurvivor.state().upgradeTarget);
+  ok(target0 === ids.a, `강화 탭은 출격 드래곤부터 시작 (${target0})`);
+
+  // two attack levels bought for A through the real buttons
+  await page.click('#upList .up[data-id="atk"] .up-buy');
+  await page.waitForTimeout(250);
+  await page.click('#upList .up[data-id="atk"] .up-buy');
+  await page.waitForTimeout(250);
+  let g = await page.evaluate(
+    ([a, b]) => {
+      const A = window.__dragonSurvivor;
+      return { a: A.dev.dragonGrowth(a), b: A.dev.dragonGrowth(b) };
+    },
+    [ids.a, ids.b]
+  );
+  ok(g.a.perms.atk === 2 && g.a.upgrades === 2, `A 공격력 Lv.2 (강화 +${g.a.upgrades})`);
+  ok((g.b.perms.atk || 0) === 0 && g.b.upgrades === 0, `B는 강화 0 그대로 (강화 +${g.b.upgrades})`);
+
+  // switch the upgrade target to B in the quick picker
+  await page.click(`#upPicker [data-pick="${ids.b}"]`);
+  await page.waitForTimeout(300);
+  const bRow = await page.$eval('#upList .up[data-id="atk"] .up-lv', (e) => e.textContent);
+  ok(/Lv\.0/.test(bRow), `B로 전환하면 공격력 Lv.0 (${bRow})`);
+  const bCost = await page.$eval('#upList .up[data-id="atk"] .up-buy', (e) => e.textContent.trim());
+  ok(bCost.includes('80'), `B의 다음 강화는 기본 비용 (${bCost})`);
+  await page.click('#upList .up[data-id="hp"] .up-buy');
+  await page.waitForTimeout(300);
+  g = await page.evaluate(
+    ([a, b]) => {
+      const A = window.__dragonSurvivor;
+      return { a: A.dev.dragonGrowth(a), b: A.dev.dragonGrowth(b) };
+    },
+    [ids.a, ids.b]
+  );
+  ok(g.b.perms.hp === 1 && !g.b.perms.atk, `B에 체력 강화만 적용 (${JSON.stringify(g.b.perms)})`);
+  ok(g.a.perms.atk === 2 && !g.a.perms.hp, `A의 강화는 그대로 (${JSON.stringify(g.a.perms)})`);
+
+  // back to A: its own levels come back
+  await page.click(`#upPicker [data-pick="${ids.a}"]`);
+  await page.waitForTimeout(300);
+  const aRow = await page.$eval('#upList .up[data-id="atk"] .up-lv', (e) => e.textContent);
+  ok(/Lv\.2/.test(aRow), `A로 돌아오면 강화 복원 (${aRow})`);
+
+  // combat stats only carry the selected dragon's own upgrades
+  const stats = await page.evaluate(
+    ([a, b]) => {
+      const A = window.__dragonSurvivor;
+      const S = A.dev.statsApi.computeStats;
+      const da = A.meta.findDragon(a);
+      const db = A.meta.findDragon(b);
+      return {
+        aWith: S(da, { perms: A.meta.upgradesOf(a) }).atk,
+        aBare: S(da, { perms: {} }).atk,
+        bWith: S(db, { perms: A.meta.upgradesOf(b) }).atk,
+        bBare: S(db, { perms: {} }).atk,
+      };
+    },
+    [ids.a, ids.b]
+  );
+  ok(stats.aWith > stats.aBare, `A 스탯에 A의 강화 반영 (${stats.aBare.toFixed(2)} → ${stats.aWith.toFixed(2)})`);
+  ok(
+    Math.abs(stats.bWith - stats.bBare) < 1e-9,
+    `B 스탯에 A의 강화가 새지 않음 (${stats.bBare.toFixed(2)} = ${stats.bWith.toFixed(2)})`
+  );
+
+  // the live arena is built from the fighter's own map
+  await page.evaluate(() => window.__dragonSurvivor.startBattle());
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.2, null, { timeout: 25000 });
+  const arenaA = await page.evaluate(() => window.__dragonSurvivor.arena.stats.atk);
+  await page.evaluate(() => window.__dragonSurvivor.leaveBattle());
+  ok(Math.abs(arenaA - stats.aWith) < 1e-6, `A 전투 스탯 = A 강화 (${arenaA.toFixed(2)})`);
+  await page.evaluate((b) => window.__dragonSurvivor.equipDragon(b), ids.b);
+  await page.evaluate(() => window.__dragonSurvivor.startBattle());
+  await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.2, null, { timeout: 25000 });
+  const arenaB = await page.evaluate(() => window.__dragonSurvivor.arena.stats.atk);
+  await page.evaluate(() => window.__dragonSurvivor.leaveBattle());
+  ok(Math.abs(arenaB - stats.bWith) < 1e-6, `B 전투 스탯 = B 강화 (${arenaB.toFixed(2)})`);
+
+  // home / dex / upgrade header show each dragon's own numbers
+  await page.evaluate(() => window.__dragonSurvivor.setTab('home'));
+  await page.waitForTimeout(400);
+  const heroSub = await page.$eval('#heroSub', (e) => e.textContent);
+  ok(/Lv\.\d/.test(heroSub) && /강화 \+\d/.test(heroSub), `홈에 Lv·강화 표시 (${heroSub.replace(/\s+/g, ' ')})`);
+  await page.evaluate(() => window.__dragonSurvivor.setTab('dex'));
+  await page.waitForTimeout(500);
+  const dex = await page.$$eval('#dragonGrid .dg', (els) =>
+    els.map((e) => ({
+      lv: e.querySelector('.dg-lv')?.textContent || '',
+      upg: e.querySelector('.dg-upg')?.textContent || '',
+    }))
+  );
+  ok(
+    dex.length === 2 && dex.every((d) => /Lv\.\d/.test(d.lv) && /강화 \+\d/.test(d.upg)),
+    `도감 카드마다 Lv·강화 표시 (${JSON.stringify(dex)})`
+  );
+  await page.evaluate(() => window.__dragonSurvivor.setTab('upgrade'));
+  await page.waitForTimeout(400);
+  const upHead = await page.$eval('#upTarget', (e) => e.textContent.replace(/\s+/g, ' '));
+  ok(/Lv\.\d/.test(upHead) && /강화 \+\d/.test(upHead), `강화 탭 상단에 대상 드래곤 성장 표시 (${upHead.trim()})`);
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ----------------------------- 20. legacy shared `perms` save migration -- */
+await phase('모바일 — 공용 강화 세이브 → 드래곤별 이관', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  await page.evaluate(() => {
+    const save = {
+      v: 1,
+      gold: 5000,
+      gems: 120,
+      perms: { atk: 4, hp: 3, skillPower: 2, gold: 1 },
+      dragons: [
+        { id: 'd2m', serial: 2, egg: 'thunder', parts: { bg: 'storm', wings: 'storm', body: 'storm', eyes: 'storm', horns: 'storm', acc: 'storm' }, rarity: 'epic', affinity: 1, ts: 1 },
+        { id: 'd1m', serial: 1, egg: 'spotted', parts: { bg: 'ivory', wings: 'storm', body: 'spotted', eyes: 'sandstone', horns: 'moss', acc: 'ivory' }, rarity: 'common', affinity: 0.83, ts: 0 },
+      ],
+      nextSerial: 3,
+      activeId: 'd2m',
+      best: { time: 20, wave: 2, kills: 15, level: 4 },
+      runs: 2,
+      wins: 1,
+      pulls: 3,
+      pending: [],
+      progress: { cleared: 3, selected: 3 },
+    };
+    localStorage.setItem('dragon-survivor.save.v1', JSON.stringify(save));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__dragonSurvivor?.ready === true, null, { timeout: 30000 });
+
+  let st = await page.evaluate(() => window.__dragonSurvivor.state());
+  ok(st.perms.atk === 4 && st.perms.hp === 3 && st.perms.skillPower === 2, `구세이브 강화가 그대로 (${JSON.stringify(st.perms)})`);
+  const owner = st.growth.filter((d) => d.upgrades > 0);
+  ok(owner.length === 1 && owner[0].id === 'd2m', `이관 대상은 출격 드래곤 (${owner.map((d) => d.id).join(',')})`);
+  const other = st.growth.find((d) => d.id === 'd1m');
+  ok(other.upgrades === 0 && !other.perms.atk, '다른 드래곤은 강화 0으로 출발');
+  ok(st.progress.cleared === 3 && st.best.time === 20, '구세이브 진행도·기록 유지');
+  ok(st.gold === 5000, `골드 유지 (${st.gold})`);
+
+  const raw = await page.evaluate(() => JSON.parse(localStorage.getItem('dragon-survivor.save.v1')));
+  ok(!('perms' in raw) && raw.dragonUpgrades && raw.dragonUpgrades.d2m.atk === 4, '세이브가 드래곤별 구조로 다시 쓰임');
+
+  // a second load must not double-apply or lose anything
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__dragonSurvivor?.ready === true, null, { timeout: 30000 });
+  st = await page.evaluate(() => window.__dragonSurvivor.state());
+  ok(st.perms.atk === 4, `재로드 후에도 이관 유지 (atk ${st.perms.atk})`);
+  ok(st.growth.filter((d) => d.upgrades > 0).length === 1, '재로드 후 중복 이관 없음');
+
+  const fresh = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    return A.dev.dragonGrowth(A.dev.hatch('ice'));
+  });
+  ok(fresh.level === 1 && fresh.xp === 0 && fresh.upgrades === 0, `새 드래곤은 Lv.1·강화 0 (Lv.${fresh.level} · +${fresh.upgrades})`);
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
+/* ------------------------------- 21. per-dragon battle XP raises its level -- */
+await phase('모바일 — 드래곤 개별 레벨 (전투 성장)', MOBILE, async ({ page, errors, goto }) => {
+  await goto();
+  const ids = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    const a = A.meta.activeDragon().id;
+    const b = A.dev.hatch('ice');
+    A.equipDragon(a);
+    return { a, b };
+  });
+
+  await startBattle(page);
+  // a real end of the run: some fighting, then death
+  await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    A.dev.grantXp(120);
+    A.dev.spawnEnemyAt('slime', 2, 0);
+  });
+  await page.waitForTimeout(1600);
+  await page.evaluate(() => window.__dragonSurvivor.dev.finish(false));
+  await page.waitForFunction(() => document.querySelector('#result').classList.contains('open'), null, { timeout: 15000 });
+
+  const res = await page.evaluate(() => ({
+    note: document.querySelector('#resNote').textContent,
+    g: window.__dragonSurvivor.dev.dragonGrowth(),
+    other: window.__dragonSurvivor.state().growth,
+  }));
+  ok(res.g.xp > 0, `전투한 드래곤이 경험치 획득 (${res.g.xp} XP)`);
+  ok(/XP|달성/.test(res.note), `결과 화면에 성장 표시 (${res.note})`);
+  const other = res.other.find((d) => d.id !== res.g.id);
+  ok(other && other.xp === 0, '전투하지 않은 드래곤은 경험치 0');
+
+  // levels grow the dragon's own stats a little, and persist
+  const before = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    const d = A.meta.activeDragon();
+    return { lv: A.dev.dragonGrowth(d.id).level, atk: A.dev.statsApi.computeStats(d, { perms: A.meta.upgradesOf(d.id) }).atk };
+  });
+  const grown = await page.evaluate(() => {
+    const A = window.__dragonSurvivor;
+    const d = A.meta.activeDragon();
+    const before = d.xp;
+    const xpSave = d.xp;
+    const out = A.dev.addDragonXp(d.id, 900);
+    const after = A.dev.statsApi.computeStats(d, { perms: A.meta.upgradesOf(d.id) }).atk;
+    return { before: before, saved: xpSave, out, after, info: A.dev.dragonGrowth(d.id) };
+  });
+  ok(grown.info.level > before.lv, `경험치로 드래곤 레벨 상승 (Lv.${before.lv} → Lv.${grown.info.level})`);
+  ok(grown.after > before.atk, `레벨이 기본 스탯에 반영 (${before.atk.toFixed(2)} → ${grown.after.toFixed(2)})`);
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__dragonSurvivor?.ready === true, null, { timeout: 30000 });
+  const kept = await page.evaluate(() => window.__dragonSurvivor.dev.dragonGrowth());
+  ok(kept.level === grown.info.level && kept.xp === grown.info.xp, `레벨이 세이브에 유지 (Lv.${kept.level} · ${kept.xp} XP)`);
+  ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
+});
+
 /* ------------------------------------------------ 19/20. every element fx -- */
 const ELEMENT_FX = [
   ['fire', 'fire', 'aura'],

@@ -800,6 +800,272 @@ body.in-battle #app {
   text-align: center;
 }
 
+/* ---------------------------------------------- per-dragon growth (lv) -- */
+
+.growth {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #b3a8d8;
+}
+
+.growth-lv {
+  flex: none;
+  color: #ffd35c;
+  letter-spacing: -0.02em;
+}
+
+.growth-lv b {
+  font-size: 12px;
+}
+
+.growth-lv i {
+  font-style: normal;
+  font-size: 8.5px;
+  color: #7f75a8;
+}
+
+.growth-bar {
+  flex: 1;
+  min-width: 26px;
+  height: 5px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+.growth-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #9ff5dc, #5bd6ff);
+  box-shadow: 0 0 6px rgba(120, 230, 255, 0.5);
+  transition: width 0.3s ease;
+}
+
+.growth-xp {
+  flex: none;
+  font-size: 8.5px;
+  color: #8b81ad;
+  white-space: nowrap;
+}
+
+.growth-upg {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #ffd9b0;
+  background: rgba(255, 150, 60, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 170, 90, 0.28);
+  white-space: nowrap;
+}
+
+.hero-growth {
+  margin: 8px 2px 2px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.hero-growth .growth {
+  margin-top: 0;
+}
+
+.pill.lvl {
+  color: #241203;
+  background: linear-gradient(160deg, #ffe089, #ffb02e);
+}
+
+.pill.upg {
+  color: #ffd9b0;
+  background: rgba(255, 150, 60, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 170, 90, 0.35);
+}
+
+.up-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 10px;
+}
+
+.up-target-art {
+  flex: none;
+  width: 54px;
+  aspect-ratio: 4 / 5;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #080512;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.up-target-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.up-target-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.up-target-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.up-target-name h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+}
+
+.up-target-note {
+  margin: 5px 0 0;
+  font-size: 9px;
+  font-weight: 700;
+  color: #8b81ad;
+}
+
+.up-equip {
+  flex: none;
+  align-self: center;
+  min-width: 66px;
+  padding: 8px 8px;
+  border: 0;
+  border-radius: 11px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #062018;
+  background: linear-gradient(160deg, #b6ffe9, #4fd8b4);
+  box-shadow: 0 5px 14px rgba(60, 220, 180, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+}
+
+.up-equip.is-on {
+  color: #b6ffe9;
+  background: rgba(90, 240, 200, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(120, 240, 210, 0.3);
+}
+
+.up-picker {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 2px 2px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.up-picker::-webkit-scrollbar {
+  display: none;
+}
+
+.uppick {
+  position: relative;
+  flex: none;
+  width: 54px;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+}
+
+.uppick img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #080512;
+}
+
+.uppick.is-on {
+  border-color: color-mix(in srgb, var(--rar, #a9b8cf) 85%, #fff);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 0 12px color-mix(in srgb, var(--rar, #a9b8cf) 45%, transparent);
+}
+
+.uppick-lv {
+  display: block;
+  margin-top: 2px;
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #ffe6c2;
+  text-align: center;
+}
+
+.uppick-upg {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  font-size: 7.5px;
+  font-weight: 900;
+  color: #0b0614;
+  background: #9ff5dc;
+}
+
+.uppick-fight {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  font-size: 9px;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.8));
+}
+
+.dc-badge.lvl {
+  color: #241203;
+  background: linear-gradient(160deg, #ffe089, #ffb02e);
+}
+
+.dc-upg {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  z-index: 3;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #ffe6c2;
+  background: rgba(8, 5, 18, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(255, 180, 110, 0.4);
+}
+
+.dg-upg {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 7.5px;
+  font-weight: 900;
+  color: #ffe6c2;
+  background: rgba(8, 5, 18, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(255, 180, 110, 0.35);
+}
+
+.dg-sub .dg-lv {
+  color: #ffd35c;
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------------- gacha */
 
 .roulette {

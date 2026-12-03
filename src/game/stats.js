@@ -4,7 +4,7 @@
  */
 import { PART_BY_ID } from '../dragon-parts.js';
 import { dragonElement } from '../dragon.js';
-import { PERM_BY_ID } from '../meta.js';
+import { PERM_BY_ID, dragonLevel, levelStatMul } from '../meta.js';
 
 export const RARITY_MULT = { common: 1.0, rare: 1.18, epic: 1.42, legendary: 1.75 };
 export const RARITY_LABEL = { common: '일반', rare: '희귀', epic: '영웅', legendary: '전설' };
@@ -152,12 +152,18 @@ function pctSum(list) {
 /**
  * @param dragon stored dragon record
  * @param opts { perms, run }
+ *
+ * `perms` is *that dragon's own* 강화 map (Meta.upgradesOf(dragon.id)), never a
+ * shared one, so switching the fighter switches the whole upgrade profile.
+ * The dragon's own level adds a small multiplier on top.
  */
 export function computeStats(dragon, { perms = {}, run = null } = {}) {
   const element = dragonElement(dragon);
   const meta = ELEMENTS[element] || ELEMENTS.white;
   const rar = RARITY_MULT[dragon.rarity] || 1;
   const parts = partBonuses(dragon);
+  const level = dragonLevel(dragon);
+  const levelMul = levelStatMul(level);
 
   const sum = (key) => pctSum(parts.filter((p) => p.key === key));
   const perm = (id, unit) => (perms[id] || 0) * unit;
@@ -178,16 +184,19 @@ export function computeStats(dragon, { perms = {}, run = null } = {}) {
     sum('skill') + lv('skill') * 0.25 + perm('skillPower', PERM_UPGRADES_UNIT.skillPower);
   const goldBonus = sum('gold') + perm('gold', PERM_UPGRADES_UNIT.gold) + lv('gold') * 0.25;
 
-  const baseHp = meta.base.hp * rar * (1 + hpBonus);
+  const baseHp = meta.base.hp * rar * (1 + hpBonus) * levelMul;
   const stats = {
     element,
     elementMeta: meta,
     rarity: dragon.rarity,
     rarityMult: rar,
     parts,
+    // the dragon's own growth level (battle XP)
+    level,
+    levelMul,
     // core numbers
     maxHp: Math.round(baseHp),
-    atk: meta.base.atk * rar * (1 + atkBonus),
+    atk: meta.base.atk * rar * (1 + atkBonus) * levelMul,
     aspd: meta.base.aspd * (1 + aspdBonus),
     crit: Math.min(0.85, meta.base.crit + critBonus),
     critMul: 1.9 + (dragon.rarity === 'legendary' ? 0.25 : 0),
@@ -195,7 +204,7 @@ export function computeStats(dragon, { perms = {}, run = null } = {}) {
     // the overhead battlefield is ~1.5× wider on screen than the old quarter
     // view, so the base pickup magnet reaches a little further in world units
     magnet: 4.2 * (1 + perm('magnet', PERM_UPGRADES_UNIT.magnet) + lv('magnet') * 0.35),
-    skillMult: (1 + skillBonus) * (1 + 0.28 * (skillLv - 1)),
+    skillMult: (1 + skillBonus) * (1 + 0.28 * (skillLv - 1)) * levelMul,
     skillRadius:
       (1 + lv('skillSize') * 0.18 + perm('skillSize', PERM_UPGRADES_UNIT.skillSize)) *
       (1 + 0.1 * (skillLv - 1)),

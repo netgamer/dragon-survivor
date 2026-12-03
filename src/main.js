@@ -2,7 +2,7 @@ import './style.css';
 import { EGGS, EGG_BY_ID, RARITY, pickEgg, oddsText } from './data.js';
 import { Sfx } from './audio.js';
 import { Roulette } from './roulette.js';
-import { Meta, PERM_UPGRADES, permCost, rankOf } from './meta.js';
+import { Meta, PERM_UPGRADES, permCost, rankOf, DRAGON_LEVEL_MAX, dragonLevelInfo, levelStatMul, runXpGain, addDragonXp } from './meta.js';
 import {
   DRAGON_LAYERS,
   ELEMENT_META,
@@ -67,6 +67,9 @@ const el = {
   // upgrade
   upList: $('#upList'),
   upNote: $('#upNote'),
+  upTarget: $('#upTarget'),
+  upPicker: $('#upPicker'),
+  heroGrowth: $('#heroGrowth'),
   // gacha
   roulette: $('#roulette'),
   track: $('#track'),
@@ -154,6 +157,8 @@ let forcedEggs = [];
 let hatchBusy = false;
 let arena = null;
 let battleActive = false;
+/** Dragon whose 강화 the upgrade tab is editing (defaults to the fighter). */
+let upgradeTargetId = null;
 /** Rewarded-ad state: one revive per run, one ad-gated action at a time. */
 let runReviveUsed = false;
 let pendingResult = null;
@@ -216,6 +221,53 @@ function elementOf(dragon) {
   return ELEMENTS[dragonElement(dragon)] || ELEMENTS.white;
 }
 
+/** The dragon the 강화 tab is currently editing (falls back to the fighter). */
+function currentUpgradeTarget() {
+  let d = meta.findDragon(upgradeTargetId);
+  if (!d) {
+    d = meta.activeDragon();
+    upgradeTargetId = d ? d.id : null;
+  }
+  return d;
+}
+
+/** All 9 강화 levels of one dragon, zeros included (stable shape for state()). */
+function permSnapshot(dragonId) {
+  return Object.fromEntries(PERM_UPGRADES.map((def) => [def.id, meta.permLevel(def.id, dragonId)]));
+}
+
+/**
+ * One dragon's growth strip: its own level + XP toward the next one, and the
+ * sum of its own 9 강화 levels. Used on 홈 and at the top of the 강화 tab.
+ */
+function growthMarkup(dragon, { bare = false } = {}) {
+  const g = dragonLevelInfo(dragon);
+  const upg = meta.upgradeTotal(dragon.id);
+  const pct = (g.pct * 100).toFixed(1);
+  return `<div class="growth${bare ? ' growth-bare' : ''}">
+    <span class="growth-lv">Lv.<b>${g.level}</b><i>/${DRAGON_LEVEL_MAX}</i></span>
+    <span class="growth-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${g.need || 1}" aria-valuenow="${g.into}" aria-label="다음 레벨까지 경험치"><i style="width:${pct}%"></i></span>
+    <span class="growth-xp">${g.maxed ? 'MAX' : `${g.into} / ${g.need} XP`}</span>
+    <span class="growth-upg">강화 +${upg}</span>
+  </div>`;
+}
+
+/** Paint every `img[data-thumb]` inside `root` with its dragon's thumbnail. */
+function paintThumbs(root, width = 160) {
+  let chain = Promise.resolve();
+  for (const img of root.querySelectorAll('img[data-thumb]')) {
+    const d = meta.findDragon(img.dataset.thumb);
+    if (!d) continue;
+    chain = chain
+      .then(() => dragonThumb(d, PARTS_BASE, width))
+      .then((url) => {
+        if (url && img.isConnected) img.src = url;
+      })
+      .catch(() => {});
+  }
+  return chain;
+}
+
 async function mountCardAura(canvas, dragon) {
   if (!canvas || !canvas.getContext) return;
   const element = dragonElement(dragon);
@@ -273,14 +325,18 @@ function dragonCardMarkup(dragon, { isNew = false, showTraits = true } = {}) {
   const rar = dragonRarity(dragon);
   const element = elementOf(dragon);
   const egg = EGG_BY_ID[dragon.egg];
+  const g = dragonLevelInfo(dragon);
+  const upg = meta.upgradeTotal(dragon.id);
   return `<article class="dc" data-rarity="${dragon.rarity}" style="--rar:${rar.color}">
     <div class="dc-art">
       ${cardArt(dragon)}
       ${isNew ? '<span class="dc-ribbon">NEW</span>' : ''}
       <div class="dc-badges">
+        <span class="dc-badge lvl">Lv.${g.level}</span>
         <span class="dc-badge">${rar.label}</span>
         <span class="dc-badge ghost">${element.icon} ${element.ko}</span>
       </div>
+      <span class="dc-upg">강화 +${upg}</span>
       <div class="dc-shine"></div>
     </div>
     <div class="dc-meta">
@@ -323,16 +379,17 @@ function statRows(stats) {
 function renderHome() {
   const dragon = meta.activeDragon();
   if (!dragon) return;
-  const stats = computeStats(dragon, { perms: meta.perms });
-  const rar = dragonRarity(dragon);
+  const stats = computeStats(dragon, { perms: meta.upgradesOf(dragon.id) });
   const element = elementOf(dragon);
   stopAuras(el.heroCard);
   el.heroCard.innerHTML = dragonCardMarkup(dragon, { showTraits: false });
   paintCards(el.heroCard);
   el.heroName.textContent = dragonName(dragon);
-  el.heroSub.innerHTML = `<span class="pill" style="--c:${rar.color}">${rar.label}</span>
+  el.heroSub.innerHTML = `<span class="pill lvl">Lv.${stats.level}</span>
+    <span class="pill upg">강화 +${meta.upgradeTotal(dragon.id)}</span>
     <span class="pill ghost">${element.icon} ${element.ko}</span>
     <span class="serial">#${pad3(dragon.serial)}</span>`;
+  if (el.heroGrowth) el.heroGrowth.innerHTML = growthMarkup(dragon);
   el.heroStats.innerHTML = statRows(stats);
   el.skillName.textContent = element.skillName;
   el.skillTag.textContent = `${element.ko} 속성`;
@@ -405,11 +462,56 @@ function renderStages() {
 
 /* -------------------------------------------------------------- upgrade -- */
 
+/**
+ * 강화 tab. Every dragon has its own 9 upgrade levels and its own level, so the
+ * tab first says *whose* growth is being spent on, with a one-tap picker to
+ * switch dragons without leaving the screen.
+ */
 function renderUpgrades() {
+  const dragon = currentUpgradeTarget();
+  if (!dragon) return;
+  const rar = dragonRarity(dragon);
+  const element = elementOf(dragon);
+  const active = meta.activeId === dragon.id;
+
+  el.upTarget.innerHTML = `
+    <div class="up-target-art"><img alt="" data-thumb="${dragon.id}" src="${BLANK}" /></div>
+    <div class="up-target-body">
+      <div class="up-target-name">
+        <h3>${esc(dragonName(dragon))}</h3>
+        <span class="pill" style="--c:${rar.color}">${rar.label}</span>
+        <span class="pill ghost">${element.icon} ${element.ko}</span>
+      </div>
+      ${growthMarkup(dragon)}
+      <p class="up-target-note">${active ? '지금 출격 중' : '대기 중'} · 강화는 이 드래곤에만 적용됩니다</p>
+    </div>
+    <button class="up-equip${active ? ' is-on' : ''}" type="button" data-equip-target="${dragon.id}" ${active ? 'disabled' : ''}>
+      ${active ? '출격 중' : '출격시키기'}
+    </button>`;
+  paintThumbs(el.upTarget, 160);
+
+  // quick picker: every owned dragon with its own Lv / 강화 +N
+  el.upPicker.innerHTML = meta.dragons
+    .map((d) => {
+      const g = dragonLevelInfo(d);
+      const upg = meta.upgradeTotal(d.id);
+      const on = d.id === dragon.id;
+      return `<button class="uppick${on ? ' is-on' : ''}" type="button" role="option" aria-selected="${on}"
+        data-pick="${d.id}" data-rarity="${d.rarity}" style="--rar:${dragonRarity(d).color}"
+        title="${esc(dragonName(d))} · Lv.${g.level} · 강화 +${upg}">
+        <img alt="" data-thumb="${d.id}" src="${BLANK}" draggable="false" />
+        <span class="uppick-lv">Lv.${g.level}</span>
+        ${upg > 0 ? `<span class="uppick-upg">+${upg}</span>` : ''}
+        ${meta.activeId === d.id ? '<span class="uppick-fight" aria-label="출격 중">⚔</span>' : ''}
+      </button>`;
+    })
+    .join('');
+  paintThumbs(el.upPicker, 120);
+
   el.upList.innerHTML = PERM_UPGRADES.map((def) => {
-    const lv = meta.permLevel(def.id);
+    const lv = meta.permLevel(def.id, dragon.id);
     const maxed = lv >= def.max;
-    const cost = meta.permNextCost(def.id);
+    const cost = meta.permNextCost(def.id, dragon.id);
     const afford = !maxed && meta.gold >= cost;
     return `<li class="up${maxed ? ' maxed' : ''}" data-id="${def.id}">
       <span class="up-icon">${def.icon}</span>
@@ -428,7 +530,7 @@ function renderUpgrades() {
       </button>
     </li>`;
   }).join('');
-  el.upNote.textContent = `보유 골드 💰 ${fmtNum(meta.gold)} · 골드는 전투에서 획득합니다.`;
+  el.upNote.textContent = `보유 골드 💰 ${fmtNum(meta.gold)} · 강화는 드래곤마다 따로 쌓입니다.`;
 }
 
 /* ----------------------------------------------------------------- gacha -- */
@@ -704,11 +806,15 @@ function renderDex() {
     .map((d) => {
       const rar = RARITY[d.rarity];
       const active = d.id === meta.activeId;
+      const g = dragonLevelInfo(d);
+      const upg = meta.upgradeTotal(d.id);
       return `<button class="dg${active ? ' is-active' : ''}" type="button" data-id="${d.id}" data-rarity="${d.rarity}" style="--rar:${rar.color}"
-        aria-label="${esc(dragonName(d))} #${d.serial} 상세 보기">
-        <span class="dg-art"><img alt="" draggable="false" data-thumb="${d.id}" src="${BLANK}" /></span>
+        aria-label="${esc(dragonName(d))} #${d.serial} Lv.${g.level} 강화 +${upg} 상세 보기">
+        <span class="dg-art"><img alt="" draggable="false" data-thumb="${d.id}" src="${BLANK}" />
+          <span class="dg-upg">강화 +${upg}</span>
+        </span>
         <span class="dg-name">${esc(dragonName(d))}</span>
-        <span class="dg-sub"><i>#${pad3(d.serial)}</i><span>${rar.label}</span></span>
+        <span class="dg-sub"><i>#${pad3(d.serial)}</i><span class="dg-lv">Lv.${g.level}</span></span>
         ${active ? '<span class="dg-active">출격 중</span>' : ''}
       </button>`;
     })
@@ -732,14 +838,15 @@ function renderDex() {
 function openDetail(id) {
   const dragon = meta.findDragon(id);
   if (!dragon) return;
-  const stats = computeStats(dragon, { perms: meta.perms });
+  const stats = computeStats(dragon, { perms: meta.upgradesOf(dragon.id) });
   const element = elementOf(dragon);
   const active = meta.activeId === dragon.id;
   stopAuras(el.detailBox);
   el.detailBox.innerHTML = `
     ${dragonCardMarkup(dragon)}
+    ${growthMarkup(dragon)}
     <div class="detail-stats">
-      ${statRows(stats)}
+      <ul class="statlist">${statRows(stats)}</ul>
     </div>
     <div class="panel detail-skill">
       <div class="panel-head"><h3>⚡ ${element.skillName}</h3><span class="panel-tag">${element.ko}</span></div>
@@ -748,11 +855,20 @@ function openDetail(id) {
     <button class="btn btn-primary" type="button" id="detailEquip" ${active ? 'disabled' : ''}>
       <span class="btn-label">${active ? '출격 중인 드래곤' : '출격 드래곤으로 설정'}</span>
     </button>
+    <button class="btn btn-ghost wide" type="button" id="detailUpgrade">
+      <span class="btn-label">이 드래곤 강화하기</span>
+      <span class="btn-sub">Lv.${stats.level} · 강화 +${meta.upgradeTotal(dragon.id)}</span>
+    </button>
     <button class="btn btn-ghost wide" type="button" id="detailClose"><span class="btn-label">닫기</span></button>`;
   paintCards(el.detailBox);
   el.detail.classList.add('open');
   el.detail.setAttribute('aria-hidden', 'false');
   el.detailBox.querySelector('#detailClose').addEventListener('click', closeDetail);
+  el.detailBox.querySelector('#detailUpgrade').addEventListener('click', () => {
+    upgradeTargetId = dragon.id;
+    closeDetail();
+    setTab('upgrade');
+  });
   const eq = el.detailBox.querySelector('#detailEquip');
   if (eq && !active) {
     eq.addEventListener('click', () => {
@@ -760,6 +876,7 @@ function openDetail(id) {
       closeDetail();
       renderDex();
       renderHome();
+      renderUpgrades();
       toast(`${dragonName(dragon)} 출격 준비 완료!`);
     });
   }
@@ -793,7 +910,8 @@ function ensureArena() {
     dragon,
     meta,
     sfx,
-    perms: meta.perms,
+    // the fighter's own 강화 profile: switching dragon rebuilds the arena
+    perms: meta.upgradesOf(dragon.id),
     stage: stageDef(meta.progress.selected),
     onHud: updateHud,
     onLevelUp: showLevelUp,
@@ -973,6 +1091,16 @@ function claimResult(res) {
     res.unlocked = meta.completeStage(res.stage || 1);
     res.firstClear = firstClear;
   }
+  // Growth is per dragon: only the one that fought earns battle XP.
+  const fighter = res.dragon ? meta.findDragon(res.dragon.id) : meta.activeDragon();
+  if (fighter) {
+    const gain = runXpGain({ ...res, win: !!res.win });
+    const out = addDragonXp(fighter, gain);
+    res.dragonId = fighter.id;
+    res.dragonLevel = out.after;
+    res.dragonXp = out.gained;
+    res.dragonLeveled = out.leveled;
+  }
   meta.save();
   updateWallet();
   renderStages();
@@ -1005,8 +1133,13 @@ function paintResult(res) {
   el.resLevel.textContent = String(res.level);
   el.resGold.textContent = res.claimed ? `+${res.goldReward}` : '—';
   el.resGem.textContent = res.claimed ? `+${res.gemReward}` : '—';
+  const growth = res.claimed && res.dragonXp
+    ? res.dragonLeveled
+      ? ` · 🐲 Lv.${res.dragonLevel} 달성!`
+      : ` · 🐲 ${res.dragonXp} XP`
+    : '';
   el.resNote.textContent = res.claimed
-    ? `전투 골드 ${res.gold} + 생존 보너스${res.firstClear ? ' + 첫 클리어 젬 보너스' : ''} · 다음 판 영구 강화에 쓰세요`
+    ? `전투 골드 ${res.gold} + 생존 보너스${res.firstClear ? ' + 첫 클리어 젬 보너스' : ''}${growth} · 이 드래곤만 성장합니다`
     : '광고를 끝까지 보면 그 자리에서 부활해 이번 판을 이어갈 수 있어요';
 }
 
@@ -1073,19 +1206,40 @@ el.stageStrip.addEventListener('click', (e) => {
 el.upList.addEventListener('click', (e) => {
   const b = e.target.closest('[data-buy]');
   if (!b) return;
+  const dragon = currentUpgradeTarget();
+  if (!dragon) return;
   const id = b.dataset.buy;
-  const cost = meta.permNextCost(id);
+  const cost = meta.permNextCost(id, dragon.id);
   if (!Number.isFinite(cost)) return;
   if (meta.gold < cost) {
     toast('골드가 부족해요 · 전투에서 골드를 모아보세요');
     return;
   }
-  if (meta.buyPerm(id)) {
+  if (meta.buyPerm(id, dragon.id)) {
     sfx.upgrade?.();
     updateWallet();
     renderUpgrades();
     renderHome();
   }
+});
+
+el.upPicker.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pick]');
+  if (!b) return;
+  if (b.dataset.pick === upgradeTargetId) return;
+  upgradeTargetId = b.dataset.pick;
+  sfx.click();
+  renderUpgrades();
+});
+
+el.upTarget.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-equip-target]');
+  if (!b || b.disabled) return;
+  equipDragon(b.dataset.equipTarget);
+  renderUpgrades();
+  renderHome();
+  renderDex();
+  toast('출격 드래곤을 바꿨어요');
 });
 
 el.pull1.addEventListener('click', () => pull(1));
@@ -1285,7 +1439,22 @@ window.__dragonSurvivor = {
     detailOpen: el.detail.classList.contains('open'),
     battleOpen: !el.battle.hidden,
     battle: battleState(),
-    perms: { ...meta.perms },
+    perms: permSnapshot(meta.activeId),
+    dragonUpgrades: JSON.parse(JSON.stringify(meta.dragonUpgrades)),
+    upgradeTarget: upgradeTargetId,
+    growth: meta.dragons.slice(0, 48).map((d) => {
+      const g = dragonLevelInfo(d);
+      return {
+        id: d.id,
+        serial: d.serial,
+        level: g.level,
+        xp: g.xp,
+        into: g.into,
+        need: g.need,
+        upgrades: meta.upgradeTotal(d.id),
+        perms: permSnapshot(d.id),
+      };
+    }),
     best: { ...meta.best },
     stage: meta.progress.selected,
     progress: { ...meta.progress },
@@ -1315,14 +1484,21 @@ window.__dragonSurvivor = {
   equipDragon,
   openDetail,
   closeDetail,
-  buyUpgrade: (id) => {
-    const ok = meta.buyPerm(id);
+  buyUpgrade: (id, dragonId) => {
+    const target = meta.findDragon(dragonId) || currentUpgradeTarget();
+    const ok = target ? meta.buyPerm(id, target.id) : false;
     if (ok) {
       updateWallet();
       renderUpgrades();
       renderHome();
     }
     return ok;
+  },
+  /** Pick which dragon the 강화 tab edits (also selectable from the UI). */
+  setUpgradeTarget: (id) => {
+    upgradeTargetId = id;
+    if (tab === 'upgrade') renderUpgrades();
+    return upgradeTargetId;
   },
   pickLevelUp,
   // deterministic hooks for the automated run
@@ -1577,6 +1753,33 @@ window.__dragonSurvivor = {
     },
     auraStats,
     statsApi: { computeStats },
+    /** One dragon's own growth snapshot (tests/screenshots). */
+    dragonGrowth: (id) => {
+      const d = meta.findDragon(id || meta.activeId);
+      if (!d) return null;
+      const g = dragonLevelInfo(d);
+      return {
+        id: d.id,
+        level: g.level,
+        xp: g.xp,
+        into: g.into,
+        need: g.need,
+        pct: g.pct,
+        upgrades: meta.upgradeTotal(d.id),
+        perms: permSnapshot(d.id),
+        levelMul: levelStatMul(g.level),
+      };
+    },
+    /** Battle XP straight onto one dragon (tests/screenshots). */
+    addDragonXp: (id, n) => {
+      const d = meta.findDragon(id || meta.activeId);
+      if (!d) return null;
+      const out = addDragonXp(d, n);
+      meta.save();
+      renderHome();
+      if (tab === 'upgrade') renderUpgrades();
+      return out;
+    },
     partCount: DRAGON_LAYERS.reduce((s, l) => s + l.parts.length, 0),
     elements: Object.keys(ELEMENTS),
     elementMeta: (el) => ELEMENTS[el],
