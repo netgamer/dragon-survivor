@@ -509,7 +509,7 @@ export class Arena {
     this.scene.add(this.beams);
     for (let i = 0; i < 16; i++) {
       const beam = new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 0.06, 1),
+        new THREE.BoxGeometry(0.075, 0.04, 1),
         new THREE.MeshBasicMaterial({
           color: 0xdff3ff,
           transparent: true,
@@ -1229,7 +1229,7 @@ export class Arena {
         const rays = this.stats.skillRays || s.rays;
         for (let i = 0; i < rays; i++) {
           const a = (i / rays) * TAU + this.time;
-          this.spawnBeam(hx, hz, a, radius, 0.5, 2.4);
+          this.spawnBeam(hx, hz, a, radius, 0.5, 1.15);
           this.damageRay(hx, hz, a, radius, 0.55 + 0.03 * (lv - 1), atk * s.mult * mult);
         }
         this.sfx?.zap?.();
@@ -3184,7 +3184,7 @@ export class Arena {
       if (!b.visible) continue;
       b.userData.life -= dt;
       const k = Math.max(0, b.userData.life / b.userData.max);
-      b.material.opacity = k * 0.9;
+      b.material.opacity = k * 0.62;
       b.scale.z = b.userData.len * (1 - k * 0.3);
       if (b.userData.life <= 0) b.visible = false;
     }
@@ -3256,7 +3256,7 @@ export class Arena {
     beam.scale.set(width, width * 0.9, len);
     beam.userData = { life: dur, max: dur, len };
     beam.material.color.setHex(parseInt(this.stats.elementMeta.color.slice(1), 16));
-    beam.material.opacity = 0.9;
+    beam.material.opacity = 0.62;
   }
 
   /* --------------------------------------------------------------- end -- */

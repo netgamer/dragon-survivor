@@ -1846,8 +1846,8 @@ async function runStageLadder(page, element, egg, kind) {
       [a0, a1, a2, a3]
         .map(
           (a) =>
-            `stage${a.stage} lux${a.lux} r${a.radius} 링${a.rings} 기둥${a.pillars} 파편${a.shards}` +
-            `${a.awaken ? ' 각성링' : ''}`
+            `stage${a.stage} lux${a.lux} r${a.radius} 마법진${a.circles} 파동${a.rings} 파편${a.shards}` +
+            `${a.awaken ? ' 각성' : ''}`
         )
         .join(' → ')
   );
@@ -1858,14 +1858,14 @@ async function runStageLadder(page, element, egg, kind) {
   ok(s3.fx.stage === 3 && a3.stage === 3, `${tag}: 각성 = 4단계 (최대)`);
 
   ok(
-    !a0.rune && !a0.rays && !a0.disc && !a0.crack && !a0.dome && !a0.awaken,
-    `${tag}: Lv.1은 마법진·광선·충격파·각성 연출 없음`
+    a0.rune && a0.circles === 1 && a0.rings === 0 && a0.glow === 0 && !a0.awaken,
+    `${tag}: Lv.1은 마법진 1장뿐 (충격파·글로우·각성 없음)`
   );
-  ok(a0.rings === 1 && a0.pillars === 0 && a0.spikes === 0, `${tag}: Lv.1은 기본 링 1개뿐`);
-  ok(a1.rune && a1.rays && a1.rings >= 2 && a1.pillars >= 1, `${tag}: Lv.3 보조 링·룬·속성 조형물 등장`);
-  ok(a2.crack && a2.rings >= a1.rings && a2.pillars >= a1.pillars, `${tag}: Lv.5 충격파·균열·기둥 확대`);
+  ok(a0.shards > 0, `${tag}: Lv.1도 작은 파편은 남김 (${a0.shards})`);
+  ok(a1.circles >= 2 && a1.glow > 0, `${tag}: Lv.3 보조 마법진·속성 파티클 등장`);
+  ok(a2.rings >= 2 && a2.rings > a1.rings, `${tag}: Lv.5 충격파 파동 해금 (${a1.rings} → ${a2.rings})`);
   ok(a2.shards > a1.shards, `${tag}: 파편 밀도 상승 (${a1.shards} → ${a2.shards})`);
-  ok(a3.awaken && a3.rings >= a2.rings, `${tag}: 각성 전용 아우라 링 해금`);
+  ok(a3.awaken && a3.circles === 3 && a3.rings >= a2.rings, `${tag}: 각성 황금 마법진·삼중 레이어 해금`);
   ok(
     a0.lux < a1.lux && a1.lux < a2.lux && a2.lux < a3.lux,
     `${tag}: 화려함 지수 단조 증가 (${a0.lux} < ${a1.lux} < ${a2.lux} < ${a3.lux})`
