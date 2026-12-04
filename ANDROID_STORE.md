@@ -17,6 +17,8 @@
 | `out/dragon-survivor-1.0.3-4.apk` | 14.2MB | 같은 빌드의 직접 설치용 APK (apksigner 서명 지문 확인) |
 | `out/dragon-survivor-1.0.4-5.aab` | 14.0MB | **v1.0.4 / code 5** — 3D 드래곤 날개·고리·체형 패치·배 앞판 정리 빌드 (서명됨, 스토어 재제출 안 함) |
 | `out/dragon-survivor-1.0.4-5.apk` | 14.2MB | 같은 빌드의 직접 설치용 APK (apksigner 서명 지문 확인) |
+| `out/dragon-survivor-1.0.5-6.aab` | 14.0MB | **v1.0.5 / code 6** — 다이아 속성 흑요석 검정 색 통일 빌드 (서명됨, 스토어 재제출 안 함) |
+| `out/dragon-survivor-1.0.5-6.apk` | 14.2MB | 같은 빌드의 직접 설치용 APK (apksigner 서명 지문 확인) |
 | `shots/store/play-icon-512.png` | 512×512 | 구글 플레이 앱 아이콘 |
 | `shots/store/feature-graphic-1024x500.png` | 1024×500 | 구글 플레이 그래픽 이미지 |
 | `public/privacy.html` | — | 개인정보처리방침 → <https://netgamer.github.io/dragon-survivor/privacy.html> |
@@ -183,6 +185,13 @@ versionCode는 스토어에 업로드할 때마다 **반드시 +1** 해야 합�
 - `MainActivity`: `FLAG_KEEP_SCREEN_ON`, WebView `LAYER_TYPE_HARDWARE`·`OVER_SCROLL_NEVER`·DOM 스토리지·
   글자 크기 100% 고정, API 23+에서 동일 해상도의 가장 높은 주사율 모드(`preferredDisplayModeId`) 선호.
 - **스토어 재제출은 하지 않았습니다** — 현재 1.0.0 (1)이 심사 중이라 이 빌드는 보관·테스트용입니다.
+### 1.0.5 (code 6) — 다이아 속성 흑요석 검정 색 통일 빌드 (2026-12-04)
+
+- 산출물: `out/dragon-survivor-1.0.5-6.apk` · `.aab` — `assembleRelease` / `bundleRelease -PversionCode=6 -PversionName=1.0.5`,
+  `apksigner verify --print-certs` 통과(서명 SHA-256 `4ae9a439…b101c03`), `aapt2 dump badging` → `versionCode=6 versionName=1.0.5`.
+- 내용: `PALETTE.diamond`를 프로필 카드와 같은 흑요석 검정(`body 0x15161c` · `metal 0.22` · `rough 0.36`)으로 통일.
+  웹 자산은 `dist`/`gh-pages`에 배포 완료.
+- **스토어 재제출은 하지 않았습니다** — 스토어는 1.0.0 (1) 심사 상태 그대로, 이 빌드는 보관·직접 설치 테스트용입니다.
 
 ## 9. 원스토어 등록 현황 (2026-12-02)
 
