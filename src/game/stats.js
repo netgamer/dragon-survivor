@@ -79,9 +79,9 @@ export const ELEMENTS = {
     basicName: '프리즘 랜스',
     basicDesc: '관통력 높은 프리즘 창을 발사하며 치명타 확률이 높습니다.',
     skillName: '스타버스트',
-    skillDesc: '여덟 갈래 프리즘 광선이 사방으로 뻗어 적을 꿰뚫습니다.',
+    skillDesc: '여덟 갈래 프리즘 문양의 마법진이 터지며 안쪽 적을 꿰뚫습니다.',
     base: { hp: 96, atk: 13, aspd: 1.18, crit: 0.12, speed: 5.1 },
-    skill: { kind: 'starburst', cd: 3.2, radius: 7, mult: 0.72, rays: 8, label: '관통' },
+    skill: { kind: 'starburst', cd: 3.2, radius: 7, mult: 0.72, label: '관통' },
   },
   white: {
     ko: '하양',
@@ -225,7 +225,6 @@ export function computeStats(dragon, { perms = {}, run = null } = {}) {
     skill: meta.skill,
     // level-scaled counts for the multi-target skills
     skillJumps: (meta.skill.jumps || 0) + Math.round((skillLv - 1) * 1.0),
-    skillRays: (meta.skill.rays || 0) + (skillLv - 1),
     basicName: meta.basicName,
     skillName: meta.skillName,
   };

@@ -2,9 +2,10 @@ import { chromium } from 'playwright';
 import { startServer } from './server.mjs';
 
 /**
- * Skill-effect stage ladder: Lv.1 (plain) → Lv.3 (growth) → Lv.5 (high) →
- * awakened (full). One browser per element, each capture paused on the same
- * frame of the cast so the stages can be compared side by side.
+ * Skill-effect stage ladder: Lv.1 (plain seal) → Lv.2 (rune band) → Lv.3
+ * (star wheel) → Lv.5 (dense seal) → awakened (golden). One browser per
+ * element, each capture paused on the same frame of the cast so the rungs can
+ * be compared side by side.
  *
  *   node tools/skill-stage-shots.mjs [fire ice thunder]
  *
@@ -16,6 +17,7 @@ const DEFAULT = ['fire', 'ice', 'thunder'];
 const EGG_FOR = { gold: 'golden' };
 const LADDER = [
   { label: 'lv1', name: 'Lv.1', level: 1, evolved: false },
+  { label: 'lv2', name: 'Lv.2', level: 2, evolved: false },
   { label: 'lv3', name: 'Lv.3', level: 3, evolved: false },
   { label: 'lv5', name: 'Lv.5', level: 5, evolved: false },
   { label: 'awaken', name: 'Lv.5 · 각성', level: 5, evolved: true },
@@ -116,6 +118,7 @@ async function shootElement(element) {
         skillLv: fx.level,
         evolved: step.evolved,
         tier: a.stage,
+        art: a.tier,
         lux: a.lux,
         radius: a.radius,
         rings: a.rings,
@@ -125,7 +128,7 @@ async function shootElement(element) {
         decals: layers.decals,
       });
       console.log(
-        `${equipped.element} ${step.label}: tier=${a.stage} lux=${a.lux} r=${a.radius} ` +
+        `${equipped.element} ${step.label}: tier=${a.stage} art=${a.tier} lux=${a.lux} r=${a.radius} ` +
           `rings=${a.rings} pillars=${a.pillars} shards=${a.shards} awaken=${a.awaken} ` +
           `decals=${layers.decals}${errors.length ? ` ERR ${errors[0]}` : ''}`
       );

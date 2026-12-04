@@ -22,6 +22,7 @@ SS = 2048
 OUT = 512
 C = SS / 2
 R = 940.0
+TAU = math.pi * 2
 
 
 # ----------------------------------------------------------------- primitives
@@ -195,7 +196,7 @@ def radial_glow(img, color, inner=0.0, outer=0.98, gain=1.0):
     return Image.merge("RGB", [g.point(lambda v, c=c: int(v * c / 255)) for c in color])
 
 
-def compose(main_mask, hot_mask, soft_mask, main_col, hot_col, deep_col):
+def compose(main_mask, hot_mask, soft_mask, main_col, hot_col, deep_col, bloom=1.0):
     """Additive compose: colored body + white-hot core + wide soft bloom."""
     base = Image.new("RGB", (SS, SS), (0, 0, 0))
 
@@ -209,23 +210,27 @@ def compose(main_mask, hot_mask, soft_mask, main_col, hot_col, deep_col):
     # bloom: two blurred copies of the whole drawing
     b1 = base.filter(ImageFilter.GaussianBlur(SS * 0.006))
     b2 = base.filter(ImageFilter.GaussianBlur(SS * 0.022))
-    base = ImageChops.add(base, b1.point(lambda v: int(v * 0.45)))
-    base = ImageChops.add(base, b2.point(lambda v: int(v * 0.55)))
+    base = ImageChops.add(base, b1.point(lambda v: min(255, int(v * 0.45 * bloom))))
+    base = ImageChops.add(base, b2.point(lambda v: min(255, int(v * 0.55 * bloom))))
     return base
 
 
 def finish(img, name, preview_dir):
     img = img.resize((OUT, OUT), Image.LANCZOS)
-    # hard guarantee: nothing outside the circle survives, so no square edge
+    # Hard guarantee: nothing outside the circle survives. It has to leave as
+    # real alpha, not as blackened RGB — additive blending adds the compressed
+    # near-black of a lossy webp as a faint square around the seal.
     g = Image.radial_gradient("L").resize((OUT, OUT))
     def alpha(v):
         d = v / 255.0                  # 0 at centre, 1 at the corner
         t = (0.700 - d) / (0.700 - 0.660)
         return int(255 * max(0.0, min(1.0, t)))
     mask = g.point(alpha).filter(ImageFilter.GaussianBlur(OUT * 0.004))
-    img = Image.composite(img, Image.new("RGB", (OUT, OUT), (0, 0, 0)), mask)
-    img.save(os.path.join(preview_dir, name + ".png"))
-    return img
+    rgba = img.convert("RGBA")
+    rgba.putalpha(mask)
+    preview = Image.composite(img, Image.new("RGB", (OUT, OUT), (0, 0, 0)), mask)
+    preview.save(os.path.join(preview_dir, name + ".png"))
+    return rgba
 
 
 # --------------------------------------------------------------- elements
@@ -628,6 +633,220 @@ def el_awaken(d, wmul):
         line(d, [p0, tip, p1], w * 0.8)
 
 
+# ------------------------------------------------------------ tier symbols
+# The Lv.1~3 circles are built from one shared ladder of rings, runes and
+# geometry so the jump in density is obvious; the element itself is carried by
+# a compact sigil drawn at the centre of every tier.
+
+def sym_fire(d, w, r):
+    """Three flame tongues curling out of the heart."""
+    for i in range(3):
+        a = -math.pi / 2 + i * TAU / 3
+        b0 = P(r * 0.14, a - 0.30)
+        b1 = P(r * 0.14, a + 0.30)
+        tip = P(r * 1.0, a)
+        left = quad_curve(b0, P(r * 0.62, a - 0.30), P(r * 0.90, a - 0.08), tip)
+        right = quad_curve(tip, P(r * 0.90, a + 0.08), P(r * 0.62, a + 0.30), b1)
+        line(d, left + right[1:], w)
+        line(d, [P(r * 0.32, a - 0.05), P(r * 0.62, a)], w * 0.65)
+    ring(d, r * 0.16, w * 1.25)
+
+
+def sym_ice(d, w, r):
+    """Six-spoke snowflake with two branch pairs."""
+    for i in range(6):
+        a = i * math.pi / 3
+        line(d, [P(r * 0.11, a), P(r * 1.0, a)], w)
+        for rr in (0.42, 0.70):
+            bx, by = P(r * rr, a)
+            for b in (-0.85, 0.85):
+                line(d, [(bx, by), (bx + math.cos(a + b) * r * 0.24,
+                                    by + math.sin(a + b) * r * 0.24)], w * 0.7)
+    poly(d, ngon(6, r * 0.30, math.pi / 6), w * 0.75)
+    ring(d, r * 0.12, w * 1.1)
+
+
+def sym_thunder(d, w, r):
+    """Four jagged bolts striking out from the heart."""
+    for i in range(4):
+        a = -math.pi / 2 + i * math.pi / 2
+        pts = []
+        rr = r * 0.14
+        side = 1
+        while rr < r * 0.98:
+            pts.append(P(rr, a + side * 0.15))
+            side *= -1
+            rr += r * 0.19
+        pts.append(P(r, a))
+        line(d, pts, w)
+    ring(d, r * 0.22, w)
+    poly(d, ngon(4, r * 0.42, math.pi / 4), w * 0.6)
+
+
+def sym_forest(d, w, r):
+    """Three leaves opening around a seed."""
+    for i in range(3):
+        a = -math.pi / 2 + i * TAU / 3
+        base = P(r * 0.16, a)
+        tip = P(r * 1.0, a)
+        left = quad_curve(base, P(r * 0.60, a - 0.62), P(r * 0.74, a - 0.28), tip)
+        right = quad_curve(tip, P(r * 0.74, a + 0.28), P(r * 0.60, a + 0.62), base)
+        line(d, left + right[1:], w)
+        line(d, [base, P(r * 0.56, a)], w * 0.6)
+    ring(d, r * 0.12, w * 1.2)
+
+
+def sym_gold(d, w, r):
+    """Sun disc with eight long rays."""
+    for i in range(8):
+        a = i * math.pi / 4
+        line(d, [P(r * 0.34, a), P(r * (1.0 if i % 2 == 0 else 0.82), a)],
+             w * (1.15 if i % 2 == 0 else 0.8))
+    ring(d, r * 0.42, w * 1.05)
+    ring(d, r * 0.17, w * 0.9)
+    poly(d, ngon(4, r * 0.58, math.pi / 4), w * 0.6)
+
+
+def sym_diamond(d, w, r):
+    """A cut gem: rhombus body, inner facet and four corner diamonds."""
+    poly(d, [P(r * 0.92, -math.pi / 2), P(r * 0.56, 0),
+             P(r * 0.92, math.pi / 2), P(r * 0.56, math.pi)], w)
+    poly(d, [P(r * 0.50, -math.pi / 2), P(r * 0.30, 0),
+             P(r * 0.50, math.pi / 2), P(r * 0.30, math.pi)], w * 0.75)
+    for a in (-math.pi / 2, 0, math.pi / 2, math.pi):
+        line(d, [P(r * 0.10, a), P(r * 0.92, a)], w * 0.55)
+    for i in range(4):
+        a = math.pi / 4 + i * math.pi / 2
+        line(d, [P(r * 1.0, a), P(r * 0.74, a)], w * 0.9)
+        dot(d, *P(r * 0.72, a), w * 1.1)
+
+
+def sym_white(d, w, r):
+    """An eight-pointed radiant star over a cross."""
+    star_lines(d, 8, r * 1.0, r * 0.38, 0, w)
+    poly(d, ngon(8, r * 0.38, math.pi / 8), w * 0.75)
+    for i in range(4):
+        a = i * math.pi / 2
+        line(d, [P(r * 0.14, a), P(r * 0.78, a)], w * 0.55)
+    ring(d, r * 0.14, w * 1.1)
+
+
+def sym_spotted(d, w, r):
+    """A triskele of three wind spirals."""
+    for i in range(3):
+        base = -math.pi / 2 + i * TAU / 3
+        pts = []
+        for k in range(40):
+            t = k / 39
+            pts.append(P(r * (0.08 + 0.92 * t), base + t * 3.1))
+        line(d, pts, w)
+        p0 = P(r * 0.80, base + 2.5)
+        line(d, [p0, P(r * 0.99, base + 2.95)], w * 0.75)
+    ring(d, r * 0.10, w * 1.15)
+
+
+SYMBOLS = {
+    "fire": sym_fire,
+    "ice": sym_ice,
+    "thunder": sym_thunder,
+    "forest": sym_forest,
+    "gold": sym_gold,
+    "diamond": sym_diamond,
+    "white": sym_white,
+    "spotted": sym_spotted,
+}
+
+# How many points the element's star carries once the Lv.3 circle opens.
+STAR_N = {"fire": 6, "ice": 6, "thunder": 7, "forest": 6, "gold": 8,
+          "diamond": 8, "white": 8, "spotted": 3}
+
+
+# --------------------------------------------------------------- tier frames
+
+def tier_simple(d, w, name, seed=7, order=None):
+    """Lv.1: one clean ring pair and the smallest readable sigil."""
+    w = 5.0 * w
+    ring(d, R * 0.968, w * 1.2)
+    ring(d, R * 0.930, w * 0.55)
+    ticks(d, 36, R * 0.930, R * 0.968, w * 0.75, math.pi / 72)
+    ring(d, R * 0.575, w * 0.9)
+    for i in range(4):
+        a = math.pi / 4 + i * math.pi / 2
+        dot(d, *P(R * 0.620, a), w * 1.1)
+    SYMBOLS[name](d, w * 1.15, R * 0.395)
+    ring(d, R * 0.095, w * 0.8)
+
+
+def tier_basic(d, w, name, seed=7, order=None):
+    """Lv.2: a rune band and plain 4/6-sided geometry."""
+    w = 5.0 * w
+    ring(d, R * 1.0, w * 1.0)
+    ring(d, R * 0.976, w * 0.55)
+    ticks(d, 72, R * 0.976, R * 1.0, w * 0.8, math.pi / 144)
+    rune_band(d, R * 0.906, 24, w * 1.0, 26, 0.0, seed, order)
+    for i in range(24):
+        dot(d, *P(R * 0.876, (i + 0.5) * math.pi / 12), w * 1.0)
+    ring(d, R * 0.858, w * 1.1)
+    ring(d, R * 0.845, w * 0.5)
+    poly(d, ngon(6, R * 0.700, 0.0), w * 0.95)
+    poly(d, ngon(4, R * 0.545, math.pi / 4), w * 0.9)
+    for i in range(6):
+        a = i * math.pi / 3
+        line(d, [P(R * 0.700, a), P(R * 0.845, a)], w * 0.55)
+        dot(d, *P(R * 0.700, a), w * 1.25)
+    ring(d, R * 0.420, w * 0.55)
+    SYMBOLS[name](d, w * 1.05, R * 0.320)
+    ring(d, R * 0.085, w * 0.7)
+
+
+def tier_rich(d, w, name, seed=7, order=None):
+    """Lv.3: many rings, interlocked stars, and a bold element sigil."""
+    w = 5.0 * w
+    n = STAR_N[name]
+    rot = -math.pi / 2
+    ring(d, R * 1.0, w * 0.9)
+    ring(d, R * 0.978, w * 0.5)
+    ring(d, R * 0.962, w * 1.4)
+    ticks(d, 144, R * 0.978, R * 1.0, w * 0.8)
+    rune_band(d, R * 0.912, 40, w * 1.05, 27, 0.0, seed, order)
+    for i in range(40):
+        dot(d, *P(R * 0.880, (i + 0.5) * math.pi / 20), w * 1.05)
+    ring(d, R * 0.860, w * 1.2)
+    ring(d, R * 0.848, w * 0.55)
+    star_lines(d, n, R * 0.742, R * 0.300, rot, w * 1.15)
+    star_lines(d, n, R * 0.632, R * 0.245, rot + math.pi / n, w * 0.8)
+    poly(d, ngon(n, R * 0.742, rot), w * 0.9)
+    poly(d, ngon(n, R * 0.300, rot), w * 0.7)
+    for i in range(n):
+        a = rot + i * TAU / n
+        dot(d, *P(R * 0.742, a), w * 1.4)
+    ring(d, R * 0.600, w * 0.6)
+    ring(d, R * 0.340, w * 0.7)
+    SYMBOLS[name](d, w * 1.1, R * 0.255)
+    ring(d, R * 0.075, w * 0.7)
+
+
+def tier_arcane_extra(d, w, name, seed=7, order=None):
+    """Lv.4~5 on top of the full elemental art: a denser second rune band and
+    an inner arcane star, so the top rung is unmistakably the richest one."""
+    w = 5.0 * w
+    n = STAR_N[name]
+    ring(d, R * 0.582, w * 0.55)
+    rune_band(d, R * 0.552, 20, w * 0.9, 17, math.pi / 20, seed + 9, order)
+    for i in range(20):
+        dot(d, *P(R * 0.528, i * math.pi / 10), w * 0.95)
+    ring(d, R * 0.498, w * 0.5)
+    star_lines(d, n, R * 0.462, R * 0.175, -math.pi / 2 + math.pi / n, w * 0.6)
+
+
+TIERS = {
+    1: (tier_simple, dict(bloom=0.52, glow=0.0, hot=0.34, weight=0.9)),
+    2: (tier_basic, dict(bloom=0.74, glow=0.12, hot=0.40, weight=0.96)),
+    3: (tier_rich, dict(bloom=0.94, glow=0.26, hot=0.44, weight=1.0)),
+    4: (None, dict(bloom=1.12, glow=0.42, hot=0.44, weight=1.0)),
+}
+
+
 SPECS = {
     "fire": (el_fire, {"main": (255, 88, 16), "hot": (255, 214, 150), "deep": (120, 26, 0)},
              dict(rune_count=48, rune_size=27, rot=0.0, seed=11, order=[0, 4, 8, 13, 2, 9])),
@@ -649,31 +868,66 @@ SPECS = {
 }
 
 
-def build(name):
+def parse_arg(arg):
+    """`diamond` = every tier, `diamond:2` = one tier, `awaken` = the overlay."""
+    if ":" in arg:
+        name, tier = arg.split(":", 1)
+        return name, [int(tier)]
+    if arg == "awaken":
+        return "awaken", [0]
+    return arg, [1, 2, 3, 4]
+
+
+def build(name, tier):
+    """Render one magic circle. tier 0 is the golden awakened overlay."""
     fn, cols, frame_opts = SPECS[name]
+    if tier == 0:
+        tune = dict(bloom=1.25, glow=0.55, hot=0.50, weight=1.0)
+        draw = None
+    else:
+        draw, tune = TIERS[tier]
+
     dm = Image.new("L", (SS, SS), 0)
     dh = Image.new("L", (SS, SS), 0)
     dmap, dhot = ImageDraw.Draw(dm), ImageDraw.Draw(dh)
-    if frame_opts:
-        frame(dmap, 5.0, **frame_opts)
-        frame(dhot, 2.1, **frame_opts)
-    fn(dmap, 1.0)
-    fn(dhot, 0.44)
+    wt = tune["weight"]
+    if tier == 0:
+        fn(dmap, 1.0)
+        fn(dhot, tune["hot"])
+    elif tier == 4:
+        if frame_opts:
+            frame(dmap, 5.0 * wt, **frame_opts)
+            frame(dhot, 2.2 * wt, **frame_opts)
+        fn(dmap, wt)
+        fn(dhot, tune["hot"] * wt)
+        tier_arcane_extra(dmap, wt, name, seed=5, order=frame_opts and frame_opts.get("order"))
+        tier_arcane_extra(dhot, tune["hot"] * wt * 0.9, name, seed=5,
+                          order=frame_opts and frame_opts.get("order"))
+    else:
+        opts = dict(seed=frame_opts and frame_opts.get("seed") or 7,
+                    order=frame_opts and frame_opts.get("order"))
+        draw(dmap, wt, name, **opts)
+        draw(dhot, tune["hot"] * wt, name, **opts)
+
     soft = dm.filter(ImageFilter.GaussianBlur(SS * 0.010))
-    img = compose(dm, dh, soft, cols["main"], cols["hot"], cols["deep"])
-    glow = radial_glow(None, cols["deep"], 0.0, 0.95, 0.55)
-    img = ImageChops.add(img, glow.point(lambda v: int(v * 0.35)))
+    img = compose(dm, dh, soft, cols["main"], cols["hot"], cols["deep"], tune["bloom"])
+    if tune["glow"] > 0:
+        glow = radial_glow(None, cols["deep"], 0.0, 0.95, 0.55)
+        img = ImageChops.add(img, glow.point(lambda v: int(v * tune["glow"])))
     preview = os.path.join(ROOT, "work", "magic-circles", "raw")
     os.makedirs(preview, exist_ok=True)
-    return finish(img, name, preview)
+    label = name if tier == 0 else f"{name}-t{tier}"
+    return finish(img, label, preview), label
 
 
 if __name__ == "__main__":
     import sys
-    names = sys.argv[1:] or list(SPECS.keys())
+    args = sys.argv[1:] or list(SPECS.keys())
     dest = os.path.join(ROOT, "src", "assets", "magic-circles")
     os.makedirs(dest, exist_ok=True)
-    for n in names:
-        img = build(n)
-        img.save(os.path.join(dest, n + ".webp"), "WEBP", quality=92, method=6)
-        print(n, "ok")
+    for arg in args:
+        name, tiers = parse_arg(arg)
+        for tier in tiers:
+            img, label = build(name, tier)
+            img.save(os.path.join(dest, label + ".webp"), "WEBP", quality=90, method=6)
+            print(label, "ok")

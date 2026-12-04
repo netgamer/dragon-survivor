@@ -1,56 +1,50 @@
 /**
  * Elemental skill cinematography — magic-circle edition.
  *
- * The old version built every spell out of procedural 3D: thick torus ribbons,
- * cone "flame pillars" and cone spikes. Up close on a phone those read as
- * plastic tubes, so the whole thing was rebuilt around illustrated 2D magic
- * circles: eight hand-drawn elemental sigils (plus a golden awakened overlay),
- * layered as additive ground planes with rotation, scale, pulse and colour
- * glow. Everything that survives from the 3D pass is what genuinely adds
- * motion — thin expanding shockwave rings, flying shards and a hot core.
+ * Nothing here is built from 3D rods any more. Every earlier version had some
+ * straight bar in it (feather rays, prism lances, lightning columns) and on a
+ * phone those read as white sticks lying across the arena, so the effect is now
+ * the ground art and nothing else: an illustrated elemental magic circle, a
+ * counter-rotating echo of it, thin shockwave rings, a hot core and a handful
+ * of tiny drifting sparks.
  *
- * The camera looks almost straight down (76°), so ground art is exactly what
- * survives foreshortening; nothing else is asked to carry the effect.
+ * The circle itself also grows up with the skill: the generator draws five
+ * rungs per element (Lv.1, Lv.2, Lv.3, Lv.4~5 and the golden awakened ring), so
+ * a low level really does cast a plain circle and the top rung is a dense
+ * arcane seal.
  *
- * Ladder (unchanged intent, cleaner picture):
- *   0 Lv.1        one clean circle, a few shards, no shockwave, no glow bed
- *   1 Lv.2~3      a second counter-rotating circle, glow bed, attribute sparks
- *   2 Lv.4~5      double counter-rotation plus two grand shockwave rings
- *   3 awakened    add the golden sigil ring, a third layer and the widest wave
+ * Ladder:
+ *   0 Lv.1        one plain circle (tier 1), a few sparks, no wave, no glow bed
+ *   1 Lv.2~3      tier 2/3 circle, counter-rotating echo, glow bed, sparks
+ *   2 Lv.4~5      tier 4 seal, its echo, two grand shockwave rings
+ *   3 awakened    tier 4 seal + tier 3 counter-rotation + golden ring overlay
  *
  * Everything is pooled: rigs are created once with the run's element and a cast
  * re-arms a free one, so no geometry, material or texture is allocated during
- * combat.
+ * combat. The two textures a cast needs are warmed when the effect is built.
  */
 import * as THREE from 'three';
 import { glowDiscTexture, softDotTexture, shockRingTexture } from './textures.js';
 
-import fireCircle from '../assets/magic-circles/fire.webp';
-import iceCircle from '../assets/magic-circles/ice.webp';
-import thunderCircle from '../assets/magic-circles/thunder.webp';
-import forestCircle from '../assets/magic-circles/forest.webp';
-import goldCircle from '../assets/magic-circles/gold.webp';
-import diamondCircle from '../assets/magic-circles/diamond.webp';
-import whiteCircle from '../assets/magic-circles/white.webp';
-import spottedCircle from '../assets/magic-circles/spotted.webp';
-import awakenCircle from '../assets/magic-circles/awaken.webp';
+/** Every tier renders through Vite as a plain URL; the image decodes on demand. */
+const CIRCLE_FILES = import.meta.glob('../assets/magic-circles/*.webp', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+
+const CIRCLE_URL = {};
+for (const [path, url] of Object.entries(CIRCLE_FILES)) {
+  // 'fire-t3.webp' -> CIRCLE_URL['fire:3'], 'awaken.webp' -> CIRCLE_URL.awaken
+  const file = path.split('/').pop().replace('.webp', '');
+  const [el, t] = file.split('-t');
+  CIRCLE_URL[t ? `${el}:${t}` : el] = url;
+}
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 /** Shard budget per cast: 32 still fills a spell's spread evenly. */
 const SHARD_MAX = 32;
-
-const CIRCLE_URL = {
-  fire: fireCircle,
-  ice: iceCircle,
-  thunder: thunderCircle,
-  forest: forestCircle,
-  gold: goldCircle,
-  diamond: diamondCircle,
-  white: whiteCircle,
-  spotted: spottedCircle,
-  awaken: awakenCircle,
-};
 
 export const SKILL_PALETTE = {
   // accents (rings, shards, glow, embers) still use the element hue; the
@@ -67,12 +61,24 @@ export const SKILL_PALETTE = {
 
 /* ------------------------------------------------------- circle textures -- */
 
+/**
+ * The circle art a skill level shows.
+ *
+ * 1 → Lv.1 plain seal, 2 → Lv.2 rune band, 3 → Lv.3 star wheel, 4 → Lv.4~5
+ * dense arcane seal, 5 → awakened (tier 4 art under the golden overlay).
+ */
+export function circleTier(level = 1, evolved = false) {
+  if (evolved) return 5;
+  return clamp(Math.round(level) || 1, 1, 4);
+}
+
 /** One loader for the whole session: a dragon swap must not refetch art. */
 const circleCache = new Map();
 
-function circleTexture(key) {
+function circleTexture(element, tier) {
+  const key = tier ? `${element}:${tier}` : 'awaken';
   if (!circleCache.has(key)) {
-    const url = CIRCLE_URL[key] || CIRCLE_URL.white;
+    const url = CIRCLE_URL[key] || CIRCLE_URL[`${element}:1`] || CIRCLE_URL.awaken;
     const tex = new THREE.TextureLoader().load(url);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -83,6 +89,12 @@ function circleTexture(key) {
   return circleCache.get(key);
 }
 
+/** Fetch this element's whole ladder once, so a level-up never hitches. */
+function warmCircles(element) {
+  for (let t = 1; t <= 4; t++) circleTexture(element, t);
+  circleTexture(element, 0);
+}
+
 function mulberry32(a) {
   return function () {
     a |= 0;
@@ -91,30 +103,6 @@ function mulberry32(a) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function canvasTex(w, h, paint) {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  paint(c.getContext('2d'), w, h);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  return tex;
-}
-
-/** Soft vertical gradient for the lightning strike column. */
-function pillarTexture() {
-  return canvasTex(8, 128, (x) => {
-    const g = x.createLinearGradient(0, 128, 0, 0);
-    g.addColorStop(0, 'rgba(255,255,255,0.95)');
-    g.addColorStop(0.25, 'rgba(255,255,255,0.6)');
-    g.addColorStop(0.65, 'rgba(255,255,255,0.18)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = g;
-    x.fillRect(0, 0, 8, 128);
-  });
 }
 
 const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 2.2);
@@ -188,21 +176,24 @@ function makeRig(scene, geo, tex, pal, element) {
   };
 
   // the illustrated sigils carry their own colour: tinting them with the
-  // palette would multiply two mid-tones and muddy the art
-  const circleA = circleMesh(circleTexture(element), 0.085, 4);
-  const circleB = circleMesh(circleTexture(element), 0.095, 5);
-  const circleC = circleMesh(circleTexture('awaken'), 0.105, 6);
+  // palette would multiply two mid-tones and muddy the art. The map itself is
+  // chosen per cast (see setCircleTier): Lv.1 and Lv.5 do not share art.
+  const circleA = circleMesh(circleTexture(element, 1), 0.085, 4);
+  const circleB = circleMesh(circleTexture(element, 1), 0.095, 5);
+  const circleC = circleMesh(circleTexture(element, 0), 0.105, 6);
 
   const glow = new THREE.Mesh(geo.plane, basicMat({ map: tex.glow, color: pal.ground }));
   glow.rotation.x = -Math.PI / 2;
   glow.position.y = 0.05;
   group.add(glow);
 
+  // the expanding waves are faint copies of the seal itself: the old 3D torus
+  // read as a thick purple band sweeping across the arena once it grew
   const rings = [];
   for (let i = 0; i < 3; i++) {
-    const ring = new THREE.Mesh(geo.torus, basicMat({ color: pal.main }));
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.115;
+    const ring = new THREE.Mesh(geo.ripple, basicMat({ map: circleTexture(element, 1), color: 0xffffff }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.115 + i * 0.004;
     group.add(ring);
     rings.push(ring);
   }
@@ -230,32 +221,29 @@ function makeRig(scene, geo, tex, pal, element) {
   };
 }
 
-/** Sky strikes: a thin column of light plus an impact sigil on the floor. */
+/**
+ * A lightning hit mark: an impact seal stamped on the ground plus a burst of
+ * light. It used to stand a 12-unit column of mesh over the target, which from
+ * this camera read as a white stick in the middle of the arena.
+ */
 function makeStrike(scene, geo, tex, pal, element) {
   const group = new THREE.Group();
   group.visible = false;
   scene.add(group);
-  const column = new THREE.Mesh(geo.column, basicMat({ map: tex.pillar, color: pal.main }));
-  column.position.y = 5;
-  column.scale.set(0.2, 12, 0.2);
-  group.add(column);
-  const sigil = new THREE.Mesh(geo.plane, basicMat({ map: circleTexture(element), color: 0xffffff }));
+  const sigil = new THREE.Mesh(geo.plane, basicMat({ map: circleTexture(element, 1), color: 0xffffff }));
   sigil.rotation.x = -Math.PI / 2;
   sigil.position.y = 0.06;
   group.add(sigil);
-  const ring = new THREE.Mesh(geo.torus, basicMat({ color: pal.hot }));
-  ring.rotation.x = Math.PI / 2;
-  ring.position.y = 0.08;
-  group.add(ring);
   const spark = new THREE.Mesh(geo.sphere, basicMat({ map: tex.dot, color: pal.hot }));
   spark.scale.setScalar(0.5);
+  spark.position.y = 0.9;
   group.add(spark);
-  return { group, column, sigil, ring, spark, t: 1, delay: 0, dur: 0.5, radius: 1.6, width: 0.2, height: 12, x: 0, z: 0 };
+  return { group, sigil, spark, t: 1, delay: 0, dur: 0.5, radius: 1.6, x: 0, z: 0 };
 }
 
 /** Lingering floor decals: a faint copy of the element's own sigil. */
 function makeDecal(scene, geo, tex, pal, element) {
-  const mat = basicMat({ map: circleTexture(element), color: 0xffffff });
+  const mat = basicMat({ map: circleTexture(element, 2), color: 0xffffff });
   const mesh = new THREE.Mesh(geo.plane, mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.03;
@@ -280,16 +268,18 @@ export class SkillFX {
       glow: glowDiscTexture(),
       dot: softDotTexture(),
       wave: shockRingTexture(),
-      pillar: pillarTexture(),
     };
+    // decode every rung now: a level-up mid-fight must not hitch on an image
+    warmCircles(element);
     this.geo = {
       plane: new THREE.PlaneGeometry(1, 1),
-      // segment counts are the mobile budget: a 40-segment torus reads the
-      // same as a 64-segment one at this camera distance
-      torus: new THREE.TorusGeometry(1, 0.016, 4, 48),
-      column: new THREE.CylinderGeometry(0.34, 1, 1, 10, 1, true),
+      // 2x2 so that scaling a ripple by r gives a ring of radius r, the same
+      // number the animations used when these were torus meshes
+      ripple: new THREE.PlaneGeometry(2, 2),
       shard: new THREE.ConeGeometry(0.13, 0.52, 4),
-      sphere: new THREE.SphereGeometry(1, 10, 8),
+      // a small heart: the old unit sphere scaled by the cast radius read as
+      // a white egg floating over the seal
+      sphere: new THREE.SphereGeometry(0.16, 10, 8),
     };
 
     // pools sized for the worst realistic overlap (a cast every ~0.5s, longest
@@ -313,6 +303,7 @@ export class SkillFX {
     rig.power = clamp(o.level || 1, 1, 6);
     rig.evolved = o.evolved ? 1 : 0;
     rig.stage = o.stage ?? skillFxStage(rig.power, !!rig.evolved);
+    this.setCircleTier(rig, circleTier(rig.power, !!rig.evolved));
     const tune = STAGE_TUNE[rig.stage];
     rig.radius = (o.radius || 3) * tune.radiusMul;
     this.stage = rig.stage;
@@ -331,15 +322,15 @@ export class SkillFX {
 
     this.seedShards(rig, (anim.shards || 14) + lv * 3, anim);
     if (kind === 'chain') {
-      // every chained target gets its own sky strike, sized by the stage
-      const tall = rig.stage >= 2 ? 12 : rig.stage >= 1 ? 9 : 7;
-      const wide = rig.stage >= 2 ? 0.14 : rig.stage >= 1 ? 0.10 : 0.07;
-      for (const [tx, tz] of o.targets || []) {
+      // every chained target gets its own seal, stamped one after another so
+      // the eye follows the jump order now that no arc is drawn between them
+      const targets = o.targets || [];
+      for (let i = 0; i < targets.length; i++) {
+        const [tx, tz] = targets[i];
         this.strike(tx, tz, {
-          delay: 0.05,
-          height: tall,
-          width: wide,
+          delay: 0.05 + i * 0.06,
           radius: (0.62 + lv * 0.04) * tune.radiusMul,
+          bright: rig.stage >= 2 ? 1.25 : rig.stage >= 1 ? 1.1 : 1,
         });
       }
     }
@@ -348,6 +339,21 @@ export class SkillFX {
 
     this.setPalette(rig);
     return rig;
+  }
+
+  /**
+   * Swap in the circle art this skill level has earned. Rigs are pooled, so the
+   * cast tells its mesh which rung of the ladder to show; the awakened cast
+   * keeps the tier 4 seal underneath and adds the golden ring on top.
+   */
+  setCircleTier(rig, tier) {
+    if (rig.tier === tier) return;
+    rig.tier = tier;
+    const base = tier >= 5 ? 4 : tier;
+    rig.circleA.material.map = circleTexture(this.element, base);
+    rig.circleB.material.map = circleTexture(this.element, Math.max(1, base - 1));
+    rig.circleC.material.map = circleTexture(this.element, 0);
+    for (const m of [rig.circleA, rig.circleB, rig.circleC]) m.material.needsUpdate = true;
   }
 
   setPalette(rig) {
@@ -394,12 +400,7 @@ export class SkillFX {
     s.z = z;
     s.group.position.set(x, 0, z);
     s.group.visible = true;
-    s.width = o.width || 0.2;
-    s.height = o.height || 14;
-    s.column.scale.set(s.width, s.height, s.width);
-    s.column.position.y = s.height / 2;
-    s.column.material.color.setHex(this.pal.main);
-    s.ring.material.color.setHex(this.pal.hot);
+    s.bright = o.bright || 1;
     s.spark.material.color.setHex(this.pal.hot);
     return s;
   }
@@ -442,11 +443,12 @@ export class SkillFX {
       m.scale.setScalar(0.001);
       m.visible = true;
     }
-    for (const ring of r.rings) {
+    for (let i = 0; i < r.rings.length; i++) {
+      const ring = r.rings[i];
       ring.material.opacity = 0;
       ring.scale.setScalar(0.001);
-      ring.rotation.set(Math.PI / 2, 0, 0);
-      ring.position.set(0, 0.115, 0);
+      ring.rotation.set(-Math.PI / 2, 0, 0);
+      ring.position.set(0, 0.115 + i * 0.004, 0);
     }
     r.core.material.opacity = 0;
     r.core.scale.setScalar(0.001);
@@ -483,19 +485,12 @@ export class SkillFX {
       if (t < 0) continue;
       const k = clamp(t / (s.dur - s.delay), 0, 1);
       const flash = Math.exp(-t * 10);
-      s.column.material.opacity = 0.9 * flash + 0.1 * (1 - k);
-      const h = s.height * (0.5 + 0.5 * easeOut(k));
-      const w = s.width * (1 + (1 - k) * 0.7);
-      s.column.scale.set(w, h, w);
-      s.column.position.y = h / 2;
-      s.sigil.material.opacity = 0.85 * (1 - k);
-      s.sigil.scale.setScalar(s.radius * 2 * (0.5 + easeOut(k) * 0.7));
+      s.sigil.material.opacity = 0.9 * (1 - k) * (s.bright || 1);
+      s.sigil.scale.setScalar(s.radius * 2 * (0.55 + easeOut(k) * 0.7));
       s.sigil.rotation.z += dt * 2.2;
-      s.ring.material.opacity = 0.8 * (1 - k);
-      s.ring.scale.setScalar(s.radius * (0.35 + easeOut(k) * 0.9));
-      s.ring.rotation.z += dt * 2.4;
       s.spark.material.opacity = Math.exp(-t * 12);
-      s.spark.scale.setScalar(s.radius * (0.22 + flash * 0.45));
+      s.spark.scale.setScalar(s.radius * (1.1 + flash * 2.4));
+      s.spark.position.y = 0.55 + 0.4 * (1 - k);
     }
     for (const d of this.decals) {
       if (d.t >= d.life) {
@@ -518,6 +513,9 @@ export class SkillFX {
    */
   applyStage(r, p, dt) {
     const t = STAGE_TUNE[r.stage];
+    // the heart of the cast is a spark inside the seal, not a white egg
+    // floating over the dragon
+    if (r.core.scale.x > 1.8) r.core.scale.setScalar(1.8);
     r.circleA.visible = true;
     r.circleB.visible = r.circleCount >= 2;
     r.circleC.visible = r.circleCount >= 3;
@@ -526,7 +524,10 @@ export class SkillFX {
     r.glow.visible = t.glow > 0;
     if (t.glow > 0) r.glow.material.opacity *= t.glow;
     else r.glow.material.opacity = 0;
-    for (let i = 0; i < r.rings.length; i++) r.rings[i].visible = i < r.ringCount;
+    for (let i = 0; i < r.rings.length; i++) {
+      r.rings[i].visible = i < r.ringCount;
+      if (r.rings[i].visible) r.rings[i].material.opacity *= 0.5;
+    }
   }
 
   /**
@@ -601,6 +602,8 @@ export class SkillFX {
       return {
         // the stage's intent: which layers this cast is allowed to show
         rune: r.circleCount >= 1,
+        // which rung of the circle art this cast wears (1..4, 5 = awakened)
+        tier: r.tier ?? 1,
         circles: r.circleCount,
         rings: r.rings.filter((x) => x.visible).length,
         glow: tune.glow,
@@ -650,7 +653,7 @@ export class SkillFX {
     }
     for (const s of this.strikes) {
       s.group.removeFromParent();
-      for (const m of [s.column, s.sigil, s.ring, s.spark]) m.material.dispose();
+      for (const m of [s.sigil, s.spark]) m.material.dispose();
     }
     for (const d of this.decals) {
       d.mesh.removeFromParent();

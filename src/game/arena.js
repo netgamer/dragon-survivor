@@ -483,46 +483,6 @@ export class Arena {
     // ground ring effects: layered energy shockwaves
     this.rings = new RingField(this.scene, { slots: 10 });
 
-    // lightning arcs (chain lightning)
-    this.boltGeo = new THREE.BufferGeometry();
-    const boltCount = 360;
-    this.boltPos = new Float32Array(boltCount * 3);
-    this.boltGeo.setAttribute('position', new THREE.BufferAttribute(this.boltPos, 3));
-    this.bolts = new THREE.LineSegments(
-      this.boltGeo,
-      new THREE.LineBasicMaterial({
-        color: 0xd8c2ff,
-        transparent: true,
-        opacity: 0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      })
-    );
-    this.bolts.frustumCulled = false;
-    this.bolts.visible = false;
-    this.boltLife = 0;
-    this.scene.add(this.bolts);
-
-    // starburst beams
-    this.beams = new THREE.Group();
-    this.scene.add(this.beams);
-    for (let i = 0; i < 16; i++) {
-      const beam = new THREE.Mesh(
-        new THREE.BoxGeometry(0.075, 0.04, 1),
-        new THREE.MeshBasicMaterial({
-          color: 0xdff3ff,
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          toneMapped: false,
-        })
-      );
-      beam.visible = false;
-      this.beams.add(beam);
-    }
-
     // ground warning shapes for boss skills
     this.telegraph = new TelegraphField(this.scene, { slots: 10 });
 
@@ -1185,22 +1145,19 @@ export class Arena {
         break;
       }
       case 'chain': {
-        let from = { x: hx, z: hz };
         const hit = new Set();
         let cur = this.nearestEnemy(hx, hz, radius);
-        const pts = [];
         const targets = [];
         const jumps = this.stats.skillJumps || s.jumps;
         for (let j = 0; j < jumps && cur; j++) {
           const dmg = atk * s.mult * mult * Math.pow(0.88, j);
           this.hitEnemy(cur, dmg, { crit: false, element: el });
-          pts.push([from.x, 1.1, from.z], [cur.x, 1.0, cur.z]);
           targets.push([cur.x, cur.z]);
           hit.add(cur);
-          from = { x: cur.x, z: cur.z };
           cur = this.nearestEnemyExcluding(cur.x, cur.z, radius, hit);
         }
-        if (pts.length) this.drawBolts(pts, 0.3);
+        // the chain reads as a run of seals stamped one after another — the
+        // old zigzag line mesh was one more stick across the screen
         this.skillfx?.cast('chain', hx, hz, { ...fxOpts, targets });
         this.skillfx?.decal('shadow', hx, hz, radius * 0.32, 1.1);
         this.camShake = Math.min(0.6, this.camShake + 0.08 * bloom);
@@ -1226,12 +1183,12 @@ export class Arena {
         break;
       }
       case 'starburst': {
-        const rays = this.stats.skillRays || s.rays;
-        for (let i = 0; i < rays; i++) {
-          const a = (i / rays) * TAU + this.time;
-          this.spawnBeam(hx, hz, a, radius, 0.5, 1.15);
-          this.damageRay(hx, hz, a, radius, 0.55 + 0.03 * (lv - 1), atk * s.mult * mult);
-        }
+        // The spell is the seal itself now: it used to fire eight mesh beams
+        // out of the dragon (the white bars in the phone screenshot), so the
+        // damage lands inside the circle that is actually drawn.
+        this.spawnRing(hx, hz, 0xdff3ff, 0.5, radius * 0.95, 0.3);
+        this.damageArea(hx, hz, radius, atk * s.mult * mult, {});
+        this.burst(hx, hz, 0.9, 0xdff3ff, 14 + lv * 3);
         this.sfx?.zap?.();
         this.skillfx?.cast('starburst', hx, hz, fxOpts);
         this.skillfx?.decal('holy', hx, hz, radius * 0.6, 0.9);
@@ -1281,29 +1238,6 @@ export class Arena {
         if (opts.slow) boss.slowT = Math.max(boss.slowT, 1.6);
         if (opts.burn) boss.burnT = Math.max(boss.burnT, opts.burn);
         if (opts.poison) boss.poisonT = Math.max(boss.poisonT, opts.poison);
-      }
-    }
-  }
-
-  damageRay(x, z, angle, len, width, dmg) {
-    const dx = Math.sin(angle);
-    const dz = Math.cos(angle);
-    for (const e of this.enemies) {
-      if (!e.active) continue;
-      const px = e.x - x;
-      const pz = e.z - z;
-      const t = px * dx + pz * dz;
-      if (t < 0 || t > len) continue;
-      const perp = Math.abs(px * dz - pz * dx);
-      if (perp < width + e.radius) this.hitEnemy(e, dmg, { element: this.stats.element });
-    }
-    for (const boss of this.bosses) {
-      if (!boss.alive) continue;
-      const px = boss.x - x;
-      const pz = boss.z - z;
-      const t = px * dx + pz * dz;
-      if (t > 0 && t < len && Math.abs(px * dz - pz * dx) < width + boss.radius) {
-        this.hitEnemy(boss, dmg, { element: this.stats.element });
       }
     }
   }
@@ -3175,88 +3109,6 @@ export class Arena {
 
   updateRings(dt) {
     this.rings.update(dt);
-    if (this.boltLife > 0) {
-      this.boltLife -= dt;
-      this.bolts.material.opacity = Math.max(0, this.boltLife / 0.28) * 0.9;
-      if (this.boltLife <= 0) this.bolts.visible = false;
-    }
-    for (const b of this.beams.children) {
-      if (!b.visible) continue;
-      b.userData.life -= dt;
-      const k = Math.max(0, b.userData.life / b.userData.max);
-      b.material.opacity = k * 0.62;
-      b.scale.z = b.userData.len * (1 - k * 0.3);
-      if (b.userData.life <= 0) b.visible = false;
-    }
-  }
-
-  drawBolts(pts, dur) {
-    let i = 0;
-    for (let s = 0; s < pts.length; s += 2) {
-      const a = pts[s];
-      const b = pts[s + 1];
-      const segs = 4;
-      let px = a[0];
-      let py = a[1];
-      let pz = a[2];
-      for (let k = 1; k <= segs; k++) {
-        const t = k / segs;
-        const jitter = k === segs ? 0 : 0.45;
-        const nx = lerp(a[0], b[0], t) + (this.rng() - 0.5) * jitter;
-        const ny = lerp(a[1], b[1], t) + (this.rng() - 0.5) * jitter;
-        const nz = lerp(a[2], b[2], t) + (this.rng() - 0.5) * jitter;
-        // three offset strokes make the bolt read as a thick arc from above
-        for (let w = -1; w <= 1; w++) {
-          const ox = w * 0.09;
-          const oz = w * 0.05;
-          if (i + 5 < this.boltPos.length) {
-            this.boltPos[i++] = px + ox;
-            this.boltPos[i++] = py + w * 0.05;
-            this.boltPos[i++] = pz + oz;
-            this.boltPos[i++] = nx + ox;
-            this.boltPos[i++] = ny + w * 0.05;
-            this.boltPos[i++] = nz + oz;
-          }
-        }
-        px = nx;
-        py = ny;
-        pz = nz;
-      }
-    }
-    for (; i < this.boltPos.length; i++) this.boltPos[i] = 0;
-    this.boltGeo.attributes.position.needsUpdate = true;
-    this.bolts.visible = true;
-    this.bolts.material.color.setHex(parseInt(this.stats.elementMeta.color.slice(1), 16));
-    this.bolts.material.opacity = 0.95;
-    this.boltLife = dur;
-    // glow beads along the arcs so the lightning reads as energy, not a line
-    for (let s = 0; s < pts.length; s += 2) {
-      const a = pts[s];
-      const b = pts[s + 1];
-      for (let k = 1; k < 4; k++) {
-        const t = k / 4;
-        this.flare.emit(
-          lerp(a[0], b[0], t),
-          lerp(a[1], b[1], t),
-          lerp(a[2], b[2], t),
-          1.15,
-          parseInt(this.stats.elementMeta.color.slice(1), 16),
-          0.26,
-          1
-        );
-      }
-    }
-  }
-
-  spawnBeam(x, z, angle, len, dur, width = 1) {
-    const beam = this.beams.children.find((b) => !b.visible) || this.beams.children[0];
-    beam.visible = true;
-    beam.position.set(x + Math.sin(angle) * len * 0.5, 1.0, z + Math.cos(angle) * len * 0.5);
-    beam.rotation.set(0, angle, 0);
-    beam.scale.set(width, width * 0.9, len);
-    beam.userData = { life: dur, max: dur, len };
-    beam.material.color.setHex(parseInt(this.stats.elementMeta.color.slice(1), 16));
-    beam.material.opacity = 0.62;
   }
 
   /* --------------------------------------------------------------- end -- */

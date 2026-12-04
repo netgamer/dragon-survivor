@@ -1866,7 +1866,6 @@ window.__dragonSurvivor = {
             radius: arena.stats.skill.radius * arena.stats.skillRadius,
             cd: arena.stats.skill.cd * arena.stats.skillCd,
             jumps: arena.stats.skillJumps,
-            rays: arena.stats.skillRays,
           }
         : null,
     finish: (win) => {

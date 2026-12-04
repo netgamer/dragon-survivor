@@ -1839,7 +1839,9 @@ async function runStageLadder(page, element, egg, kind) {
   const s1 = await sampleStage(page, 3, false);
   const s2 = await sampleStage(page, 5, false);
   const s3 = await sampleStage(page, 5, true);
+  const sMid = await sampleStage(page, 2, false);
   const [a0, a1, a2, a3] = [s0, s1, s2, s3].map((s) => s.fx.active[0]);
+  const aMid = sMid.fx.active[0];
   const tag = `${element}(${kind})`;
   console.log(
     `  ${tag} 단계: ` +
@@ -1860,6 +1862,13 @@ async function runStageLadder(page, element, egg, kind) {
   ok(
     a0.rune && a0.circles === 1 && a0.rings === 0 && a0.glow === 0 && !a0.awaken,
     `${tag}: Lv.1은 마법진 1장뿐 (충격파·글로우·각성 없음)`
+  );
+  // the circle art itself climbs a ladder: plain → rune band → star wheel →
+  // dense seal → awakened. This is what the phone screenshots compare.
+  ok(sMid.fx.stage === 1 && aMid.tier === 2, `${tag}: Lv.2 = 2단계 문양 (tier ${aMid.tier})`);
+  ok(
+    a0.tier === 1 && aMid.tier === 2 && a1.tier === 3 && a2.tier === 4 && a3.tier === 5,
+    `${tag}: 마법진 문양이 레벨따라 단계화 (t${a0.tier} → t${aMid.tier} → t${a1.tier} → t${a2.tier} → 각성 t${a3.tier})`
   );
   ok(a0.shards > 0, `${tag}: Lv.1도 작은 파편은 남김 (${a0.shards})`);
   ok(a1.circles >= 2 && a1.glow > 0, `${tag}: Lv.3 보조 마법진·속성 파티클 등장`);
@@ -1902,7 +1911,7 @@ async function runStageLadder(page, element, egg, kind) {
 }
 
 for (const [element, egg, kind] of STAGE_FX) {
-  await phase(`모바일 — ${element} 스킬 이펙트 단계화 (Lv.1 < Lv.3 < 각성)`, MOBILE, async ({ page, errors, goto }) => {
+  await phase(`모바일 — ${element} 스킬 이펙트 단계화 (Lv.1 < Lv.2 < Lv.3 < 각성)`, MOBILE, async ({ page, errors, goto }) => {
     await goto();
     await runStageLadder(page, element, egg, kind);
     ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
