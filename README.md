@@ -129,6 +129,8 @@ npm run shots      # shots/ 에 스크린샷 생성
 node tools/growth-shots.mjs  # 드래곤별 레벨·강화 화면(shots/growth/) 재촬영 + 수치 출력
 node tools/perf.mjs fire     # 모바일 프레임 비용 측정(드로우콜·삼각형·cpu/fill ms) — 최적화 전후 비교용
 node tools/perf.mjs fire --wave=300   # 깊은 판의 300마리 웨이브 기준 측정(타입별 인스턴싱 확인)
+node tools/palette-sync.mjs diamond    # 홈 프로필 카드(2D) vs 아레나 3D 색 비교 컷(shots/palette-sync/)
+python3 tools/palette-sheet.py         # 위 컷을 compare-8.png / compare-diamond.png 비교 시트로 합침
 ```
 
 테스트가 확인하는 것:
@@ -164,6 +166,8 @@ node tools/perf.mjs fire --wave=300   # 깊은 판의 300마리 웨이브 기준
 | `shots/07-hatch.png` | 전설 드래곤 부화 연출 |
 | `shots/08-result.png` | 전투 결과 |
 | `shots/elem-sheet2.png` | 속성 8종 3D 드래곤 비교 |
+| `shots/palette-sync/compare-8.png` | 속성 8종 프로필 카드(2D) vs 인게임 3D 색 비교 |
+| `shots/palette-sync/compare-diamond.png` | 다이아 — 흑요석 검정 카드 vs 3D(2026-12-04 색 통일) |
 | `shots/ad-gacha-free-pull.png` | 알 뽑기 — "광고 보고 무료 알 뽑기" (앱인토스) |
 | `shots/ad-defeat-revive.png` | 패배 화면 — "광고 보고 부활 (1회)" (앱인토스) |
 

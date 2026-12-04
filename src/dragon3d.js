@@ -44,9 +44,9 @@ const PALETTE = {
     aura: 0xffd35c, trim: 0xffe9a6, vein: 0xffc23d,
   },
   diamond: {
-    body: 0x14152f, crest: 0x2f2f64, belly: 0xdff3ff, glow: 0xa9ecff,
-    eye: 0xff8fe0, horn: 0xffffff, membrane: 0xc9f5ff, metal: 0.6, rough: 0.14,
-    aura: 0xdff3ff, trim: 0xffffff, vein: 0x9fe4ff,
+    body: 0x15161c, crest: 0x262834, belly: 0x39425c, glow: 0x9fc4d8,
+    eye: 0x8fe8d8, horn: 0xdde6f2, membrane: 0xc9d8e8, metal: 0.22, rough: 0.36,
+    aura: 0xdff3ff, trim: 0xffffff, vein: 0x222638,
   },
   white: {
     body: 0xf2e6d2, crest: 0xdccbb3, belly: 0xfffaf0, glow: 0xffe6c2,
