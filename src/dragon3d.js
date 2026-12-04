@@ -454,30 +454,32 @@ export function buildDragon3D(dragon, opts = {}) {
     emissiveIntensity: 0.12 + rank * 0.08,
   });
 
-  /* ---- torso: elongated chest + hips so the body reads as a creature, not a ball */
+  /* ---- torso: a sturdy chest behind the wings, a pinched waist, then a slim
+     tail base — from above the outline runs neck → shoulders → waist → tail */
   const torso = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 10), skin);
-  torso.scale.set(1.0, 0.84, 1.34);
-  torso.position.set(0, 0.98, -0.12);
+  torso.scale.set(0.72, 0.82, 1.28);
+  torso.position.set(0, 0.97, -0.10);
   bodyG.add(torso);
 
   const hips = new THREE.Mesh(new THREE.SphereGeometry(0.33, 12, 9), skin);
-  hips.scale.set(0.94, 0.86, 1.02);
-  hips.position.set(0, 0.9, -0.52);
+  hips.scale.set(0.76, 0.84, 0.94);
+  hips.position.set(0, 0.9, -0.54);
   bodyG.add(hips);
 
   const chest = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 9), skin);
-  chest.scale.set(0.95, 0.98, 0.92);
+  chest.scale.set(1.02, 1.0, 0.92);
   chest.position.set(0, 1.08, 0.26);
   bodyG.add(chest);
 
-  /* belly plates */
+  /* belly plates — a shallow panel that follows the chest/torso curve, so the
+     belly never pokes out as a lump in 3/4 view */
   const belly = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 9), bellyMat);
-  belly.scale.set(0.66, 0.92, 0.46);
-  belly.position.set(0, 0.84, 0.44);
+  belly.scale.set(0.66, 0.92, 0.28);
+  belly.position.set(0, 0.84, 0.30);
   bodyG.add(belly);
   for (let i = 0; i < 3; i++) {
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.26 - i * 0.05, 0.03, 0.1), crestMat);
-    plate.position.set(0, 0.72 + i * 0.12, 0.5 - i * 0.015);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.26 - i * 0.05, 0.03, 0.08), crestMat);
+    plate.position.set(0, 0.72 + i * 0.12, 0.34 - i * 0.02);
     plate.rotation.x = 0.3;
     bodyG.add(plate);
   }
@@ -627,19 +629,22 @@ export function buildDragon3D(dragon, opts = {}) {
     headG.add(h);
   }
 
-  /* ---- wings (rolled wings part → family + colour) */
+  /* ---- wings (rolled wings part → family + colour)
+     buildWing spans toward local +X, so the left wing is mirrored to span
+     toward -X. Both roots sit on the shoulders (chest height, just behind the
+     neck) and open outward instead of crossing over the back. */
   const wingL = new THREE.Group();
   const wingR = new THREE.Group();
-  wingL.rotation.x = -0.3;
-  wingR.rotation.x = -0.3;
-  wingL.position.set(-0.24, 0.96, -0.24);
-  wingR.position.set(0.24, 0.96, -0.24);
-  wingL.scale.setScalar(0.82);
-  wingR.scale.setScalar(0.82);
-  wingL.add(buildWing(wingEl, paletteFor(wingEl), rank));
-  const rWing = buildWing(wingEl, paletteFor(wingEl), rank);
-  rWing.scale.x = -1;
-  wingR.add(rWing);
+  wingL.rotation.x = -0.26;
+  wingR.rotation.x = -0.26;
+  wingL.position.set(-0.27, 1.05, 0.1);
+  wingR.position.set(0.27, 1.05, 0.1);
+  wingL.scale.setScalar(0.76);
+  wingR.scale.setScalar(0.76);
+  const lWing = buildWing(wingEl, paletteFor(wingEl), rank);
+  lWing.scale.x = -1; // span toward the dragon's own left (-X)
+  wingL.add(lWing);
+  wingR.add(buildWing(wingEl, paletteFor(wingEl), rank)); // span toward +X
   bodyG.add(wingL, wingR);
 
   /* ---- tail */
@@ -712,29 +717,30 @@ export function buildDragon3D(dragon, opts = {}) {
   pendantGlow.position.copy(pendant.position);
   bodyG.add(pendantGlow);
 
-  /* ---- bg part → floating halo sigil behind the shoulders */
+  /* ---- bg part → a thin sigil floating behind the shoulders (never a hoop
+     around the hips) */
   const halo = new THREE.Mesh(
-    new THREE.TorusGeometry(0.52, 0.01, 4, 48),
+    new THREE.TorusGeometry(0.66, 0.005, 4, 64),
     new THREE.MeshBasicMaterial({
       color: (PALETTE[bgEl] || pal).aura,
       transparent: true,
-      opacity: 0.5 + rank * 0.1,
+      opacity: 0.3 + rank * 0.08,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
     })
   );
-  halo.position.set(0, 1.14, -0.66);
-  halo.rotation.x = 0.12;
+  halo.position.set(0, 1.1, -0.3);
+  halo.rotation.x = -Math.PI / 2 + 0.22;
   bodyG.add(halo);
 
   /* rarity ring on the ground */
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.6, 0.74, 40),
+    new THREE.RingGeometry(0.62, 0.7, 48),
     new THREE.MeshBasicMaterial({
       color: rarityColor(dragon.rarity),
       transparent: true,
-      opacity: 0.34 + rank * 0.14,
+      opacity: 0.2 + rank * 0.1,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -803,10 +809,12 @@ export function buildDragon3D(dragon, opts = {}) {
     const flap = 7.0 + mv * 5 + haste * 6;
     const amp = 0.42 + mv * 0.26 + haste * 0.22;
 
-    wingL.rotation.z = 0.36 + Math.sin(t * flap) * amp * 0.45;
-    wingR.rotation.z = -0.36 - Math.sin(t * flap) * amp * 0.45;
-    wingL.rotation.y = 0.2 + Math.sin(t * flap + 0.6) * 0.07;
-    wingR.rotation.y = -0.2 - Math.sin(t * flap + 0.6) * 0.07;
+    // mirror-symmetric flap: the left wing's span points along -X, so its
+    // sign is the opposite of the right wing's on both axes
+    wingL.rotation.z = -(0.3 + Math.sin(t * flap) * amp * 0.45);
+    wingR.rotation.z = 0.3 + Math.sin(t * flap) * amp * 0.45;
+    wingL.rotation.y = -(0.16 + Math.sin(t * flap + 0.6) * 0.07);
+    wingR.rotation.y = 0.16 + Math.sin(t * flap + 0.6) * 0.07;
 
     bodyG.position.y = Math.sin(t * 2.1) * 0.022 + Math.abs(Math.sin(t * 9)) * 0.05 * mv;
     bodyG.rotation.x = -mv * 0.09 + Math.sin(t * 2.1) * 0.01;
@@ -851,10 +859,10 @@ export function buildDragon3D(dragon, opts = {}) {
     }
 
     halo.rotation.z += dt * 0.5;
-    halo.material.opacity = 0.26 + Math.sin(t * 2) * 0.09 + rank * 0.07;
+    halo.material.opacity = 0.16 + Math.sin(t * 2) * 0.05 + rank * 0.06;
     pendant.rotation.y += dt * 1.4;
     pendantGlow.material.opacity = 0.42 + Math.sin(t * 3) * 0.16;
-    ring.material.opacity = 0.22 + Math.sin(t * 1.7) * 0.06 + rank * 0.08;
+    ring.material.opacity = 0.14 + Math.sin(t * 1.7) * 0.05 + rank * 0.07;
     ring.rotation.z += dt * 0.25;
 
     if (aura) {
