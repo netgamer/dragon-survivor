@@ -15,6 +15,8 @@
 | `out/dragon-survivor-1.0.2-3.apk` | 13.0MB | 같은 빌드의 직접 설치용 APK (apksigner·서명 지문 확인) |
 | `out/dragon-survivor-1.0.3-4.aab` | 14.0MB | **v1.0.3 / code 4** — 마법진 레벨별 문양·짝대기 제거 빌드 (서명됨, 스토어 재제출 안 함) |
 | `out/dragon-survivor-1.0.3-4.apk` | 14.2MB | 같은 빌드의 직접 설치용 APK (apksigner 서명 지문 확인) |
+| `out/dragon-survivor-1.0.4-5.aab` | 14.0MB | **v1.0.4 / code 5** — 3D 드래곤 날개·고리·체형 패치·배 앞판 정리 빌드 (서명됨, 스토어 재제출 안 함) |
+| `out/dragon-survivor-1.0.4-5.apk` | 14.2MB | 같은 빌드의 직접 설치용 APK (apksigner 서명 지문 확인) |
 | `shots/store/play-icon-512.png` | 512×512 | 구글 플레이 앱 아이콘 |
 | `shots/store/feature-graphic-1024x500.png` | 1024×500 | 구글 플레이 그래픽 이미지 |
 | `public/privacy.html` | — | 개인정보처리방침 → <https://netgamer.github.io/dragon-survivor/privacy.html> |
