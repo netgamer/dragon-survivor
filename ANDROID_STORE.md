@@ -11,6 +11,8 @@
 | `dragon-survivor-1.0.0-1.apk` | 11.8MB | 원스토어 업로드 · 직접 설치 테스트 (서명됨) |
 | `out/dragon-survivor-1.0.1-2.aab` | 12.2MB | **v1.0.1 / code 2** — GPU·120Hz 최적화 빌드 (서명됨, 스토어 재제출 안 함) |
 | `out/dragon-survivor-1.0.1-2.apk` | 12.4MB | 같은 빌드의 직접 설치용 APK (apksigner 검증 완료) |
+| `out/dragon-survivor-1.0.2-3.aab` | 12.8MB | **v1.0.2 / code 3** — 8속성 마법진 이펙트 개편 빌드 (서명됨, 스토어 재제출 안 함) |
+| `out/dragon-survivor-1.0.2-3.apk` | 13.0MB | 같은 빌드의 직접 설치용 APK (apksigner·서명 지문 확인) |
 | `shots/store/play-icon-512.png` | 512×512 | 구글 플레이 앱 아이콘 |
 | `shots/store/feature-graphic-1024x500.png` | 1024×500 | 구글 플레이 그래픽 이미지 |
 | `public/privacy.html` | — | 개인정보처리방침 → <https://netgamer.github.io/dragon-survivor/privacy.html> |
