@@ -19,6 +19,8 @@
 | `out/dragon-survivor-1.0.4-5.apk` | 14.2MB | 같은 빌드의 직접 설치용 APK (apksigner 서명 지문 확인) |
 | `out/dragon-survivor-1.0.5-6.aab` | 14.0MB | **v1.0.5 / code 6** — 다이아 속성 흑요석 검정 색 통일 빌드 (서명됨, 스토어 재제출 안 함) |
 | `out/dragon-survivor-1.0.5-6.apk` | 14.2MB | 같은 빌드의 직접 설치용 APK (apksigner 서명 지문 확인) |
+| `out/dragon-survivor-1.1.0-2.aab` | 15.1MB (15,054,371B) | **v1.1.0 / code 2 (2026-12-10)** — 6대 던전(30레벨 단위·181 이후 순환) + CC0 3D 몹·보스 업그레이드. 구글 플레이 업로드용, 서명됨 |
+| `out/dragon-survivor-1.1.0-2.apk` | 15.2MB (15,212,606B) | 같은 빌드의 원스토어 업로드·직접 설치용 APK (apksigner 검증, 지문 `4A:E9:…:1C:03`) |
 | `shots/store/play-icon-512.png` | 512×512 | 구글 플레이 앱 아이콘 |
 | `shots/store/feature-graphic-1024x500.png` | 1024×500 | 구글 플레이 그래픽 이미지 |
 | `public/privacy.html` | — | 개인정보처리방침 → <https://netgamer.github.io/dragon-survivor/privacy.html> |
@@ -34,7 +36,7 @@
 |---|---|
 | 앱 이름 | 드래곤 서바이버 (영문 Dragon Survivor) |
 | 패키지명 | `com.netgamer.dragonsurvivor` |
-| 버전 | versionName `1.0.0` / versionCode `1` |
+| 버전 | versionName `1.1.0` / versionCode `2` (최초 등록은 `1.0.0` / `1`) |
 | 지원 OS | Android 7.0 (API 24) 이상, targetSdk 36 |
 | 화면 | 세로 고정, 전체화면 |
 | 가격 | 무료, 인앱 결제 없음 |
