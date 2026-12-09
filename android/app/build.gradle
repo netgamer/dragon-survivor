@@ -17,9 +17,10 @@ android {
         applicationId "com.netgamer.dragonsurvivor"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // CI/로컬에서 -PversionCode=2 -PversionName=1.0.1 로 덮어쓸 수 있다.
-        versionCode = (project.findProperty("versionCode") ?: "1").toString().toInteger()
-        versionName = (project.findProperty("versionName") ?: "1.0.0").toString()
+        // CI/로컬에서 -PversionCode=3 -PversionName=1.1.1 로 덮어쓸 수 있다.
+        // 1.1.0 (2): 6대 던전 + CC0 3D 몹·보스 업그레이드 — 2026-12-10 스토어 업데이트용
+        versionCode = (project.findProperty("versionCode") ?: "2").toString().toInteger()
+        versionName = (project.findProperty("versionName") ?: "1.1.0").toString()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
