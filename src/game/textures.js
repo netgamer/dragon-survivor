@@ -52,7 +52,7 @@ export function groundTextures(aniso = 4) {
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   // grout under the stones: dark, but not black, so the joints stay soft
-  x.fillStyle = '#15122a';
+  x.fillStyle = '#141418';
   x.fillRect(0, 0, S, S);
 
   // broad mineral blotches under the stones (wrapped, very low alpha)
@@ -108,10 +108,13 @@ export function groundTextures(aniso = 4) {
       const warm = tone === 3;
       const teal = tone === 2;
       const darkt = tone === 4;
-      let r0 = rnd(42, 50), g0 = rnd(39, 47), b0 = rnd(70, 82);
-      if (warm) { r0 = rnd(58, 66); g0 = rnd(52, 60); b0 = rnd(58, 66); }
-      if (teal) { r0 = rnd(35, 41); g0 = rnd(53, 60); b0 = rnd(74, 84); }
-      if (darkt) { r0 = rnd(32, 37); g0 = rnd(29, 34); b0 = rnd(52, 60); }
+      // neutral stone: the six dungeons tint this one texture through the
+      // material colour, so the albedo must not carry a hue of its own
+      const base = rnd(46, 56);
+      let r0 = base + rnd(-3, 3), g0 = base + rnd(-3, 3), b0 = base + rnd(-4, 4);
+      if (warm) { r0 += 7; g0 += 2; b0 -= 3; }
+      if (teal) { r0 -= 4; g0 += 2; b0 += 7; }
+      if (darkt) { r0 -= 12; g0 -= 12; b0 -= 10; }
       const lift = rnd(10, 18);
       const gx0 = Math.min(quad[0][0], quad[1][0], quad[2][0], quad[3][0]);
       const gy0 = Math.min(quad[0][1], quad[1][1], quad[2][1], quad[3][1]);

@@ -11,6 +11,10 @@ import {
   ENEMY_TYPES,
   BOSSES,
   buildBoss,
+  buildBossRig,
+  bossAsset,
+  loadBossAsset,
+  setBossRigMode,
   enemyMaterial,
   enemyGeometry,
   slimeCore,
@@ -37,7 +41,9 @@ const CAM_PITCH = 76;
 const VIEW_W = 9.2;
 const VIEW_H_MIN = 15;
 const PLAYER_SCALE = 0.62;
-const ENEMY_SCALE = 0.55;
+// the CC0 monsters read at ~30 px on a phone at 0.55; 0.68 keeps their
+// silhouettes (horns, wings, helmets) readable inside a 300-body wave
+const ENEMY_SCALE = 0.85;
 const BOSS_SCALE = 0.62;
 const HERO_RADIUS = 0.5;
 const TAU = Math.PI * 2;
@@ -162,6 +168,7 @@ export class Arena {
     this.terrain = buildTerrain({ renderer: this.renderer, scene: this.scene, rng: this.rng });
     this.ground = this.terrain.floor;
     this.applyTheme(this.stage.theme);
+    this.terrain.setBiome?.(this.stage.dungeon, this.stage.theme);
 
     this.buildHero();
     this.buildPools();
@@ -195,11 +202,24 @@ export class Arena {
   setStage(stage) {
     this.stage = stage || this.stage || stageDef(1);
     this.applyTheme(this.stage.theme);
+    this.terrain?.setBiome?.(this.stage.dungeon, this.stage.theme);
     // a 2~4× boss must not fill the whole screen: widen the view a little
     const scale = this.stage.bossScale || 1;
     this.camZoom = 1 + Math.min(0.45, (scale - 1) * 0.18);
     if (this.ok) this.resize();
     return this.stage;
+  }
+
+  /**
+   * Pull the stage's skinned boss models in while the player is still on the
+   * first wave: a boss arrives 30~70 % into the run, so the fetch never shows.
+   */
+  preloadBossModels() {
+    const stage = this.stage;
+    if (!stage) return;
+    const kinds = new Set(stage.bossPlan.map((p) => p.kind));
+    kinds.add(stage.bossKind);
+    for (const kind of kinds) loadBossAsset(kind);
   }
 
   /** First living boss — read-only convenience for older dev scripts. */
@@ -771,6 +791,7 @@ export class Arena {
     // listeners first so events never double up
     this.stop();
     this.resetState();
+    this.preloadBossModels();
     this.bindInput();
     this.renderer.compile?.(this.scene, this.camera);
     this.last = performance.now();
@@ -903,6 +924,7 @@ export class Arena {
 
   update(dt) {
     this.time += dt;
+    this._dtPose = dt;
     const st = this.stage || (this.stage = stageDef(1));
     const waveLen = st.duration / Math.max(1, st.waveCount);
     this.wave = Math.min(st.waveCount, Math.floor(this.time / waveLen) + 1);
@@ -1425,7 +1447,10 @@ export class Arena {
     if (!def) return null;
     // accept both spawnBoss(kind, {x,z}) and spawnBoss(kind, x, z)
     if (typeof opts === 'number') opts = { x: opts, z: z2 ?? 0 };
-    const group = buildBoss(kind);
+    // a loaded skinned model is the boss's body; the procedural build stays as
+    // the fallback for the first frame or a failed fetch
+    const asset = bossAsset(kind);
+    const group = asset ? buildBossRig(kind, asset) : buildBoss(kind);
     // bosses also enter from beyond the screen edge, a little further out so
     // the arrival reads as an approach rather than a pop-in
     let spot;
@@ -1454,6 +1479,7 @@ export class Arena {
       type: null,
       group,
       parts: group.userData.parts || {},
+      rig: group.userData.rig || null,
       x: spot.x,
       z: spot.z,
       homeY,
@@ -2709,6 +2735,22 @@ export class Arena {
     const pose = b.pose || 0;
     const lift = Math.max(0, -pose);
     const swing = Math.max(0, pose);
+
+    // Skinned bosses breathe through their own clips instead of a squeezed
+    // body: the mixer plays idle/walk, the wind-up leans back and the strike
+    // fires the attack clip once. Scaling a rig would stretch the skeleton, so
+    // the body keeps its authored proportions and only the group turns.
+    if (b.rig) {
+      const mode = b.state === 'walk' ? 'walk' : 'attack';
+      setBossRigMode(b.rig, mode);
+      b.rig.mixer.update(this._dtPose || 0);
+      b.group.scale.setScalar(BODY);
+      if (p.aura) p.aura.rotation.z = t * 0.6;
+      if (p.aura) p.aura.scale.setScalar(1 + Math.sin(t * 2.4) * 0.05);
+      if (p.pool) p.pool.material.opacity = 0.12 + Math.sin(t * 1.6) * 0.04;
+      return;
+    }
+
     // squash-and-stretch reads from the overhead camera far better than a
     // pure vertical swing, whose motion is foreshortened almost to nothing
     const squash = b.fly ? swing * 0.05 : swing * 0.12;
@@ -3237,6 +3279,7 @@ export class Arena {
       stage: this.stage ? this.stage.n : 1,
       stageName: this.stage ? this.stage.name : '',
       stageDuration: this.stage ? this.stage.duration : 0,
+      dungeon: this.stage ? this.stage.dungeon : null,
       kills: this.kills,
       gold: this.goldEarned,
       gems: this.gemsEarned,

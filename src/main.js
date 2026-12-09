@@ -18,7 +18,8 @@ import { dragonThumb, clearThumbs, BLANK } from './dragon-thumb.js';
 import { mountAura, stopAuras, auraSeed, auraStats } from './dragon-aura.js';
 import { computeStats, partBonuses, ELEMENTS, RARITY_LABEL } from './game/stats.js';
 import { Arena } from './game/arena.js';
-import { stageDef, LEVEL_CAP, BOSS_KINDS, BOSS_LABEL } from './game/stages.js';
+import { stageDef, LEVEL_CAP, BOSS_KINDS, BOSS_LABEL, BIOMES, BIOME_SPAN } from './game/stages.js';
+import { loadBossAsset, bossAsset } from './game/enemies3d.js';
 import { movesFor } from './game/bossMoves.js';
 import { ads } from './toss/ads.js';
 import { initSafeArea } from './toss/safe-area.js';
@@ -107,6 +108,10 @@ const el = {
   hudSkillName: $('#hudSkillName'),
   hudSkillLv: $('#hudSkillLv'),
   stageStrip: $('#stageStrip'),
+  dungeonStrip: $('#dungeonStrip'),
+  dungeonOpen: $('#dungeonOpen'),
+  dungeonOpenBadge: $('#dungeonOpenBadge'),
+  dungeonOpenName: $('#dungeonOpenName'),
   stageTag: $('#stageTag'),
   stageDesc: $('#stageDesc'),
   joyHint: $('#joyHint'),
@@ -421,7 +426,8 @@ function updateCta() {
   const main = el.battleBtn.querySelector('.cta-main');
   if (main) main.textContent = `스테이지 ${st.n} 출격`;
   const scaleTag = st.bossCycleLabel ? ` · ${st.bossCycleLabel}` : '';
-  el.ctaSub.textContent = `${st.name} · 보스 ${st.bossPlan.length} · ${st.duration}초 생존${scaleTag}`;
+  const d = st.dungeon;
+  el.ctaSub.textContent = `${d.badge} ${d.ko} ${d.floor}층 · 보스 ${st.bossPlan.length} · ${st.duration}초 생존${scaleTag}`;
 }
 
 /** Short boss label for a level card (the card is only ~55px wide). */
@@ -441,6 +447,23 @@ function renderStages() {
   // enough cards to scroll back through the cleared ladder and peek ahead
   const last = Math.min(LEVEL_CAP, Math.max(12, maxUnlocked + 4));
   el.stageTag.textContent = `${cleared} / ∞`;
+  // the six dungeons live in a compact dropdown off the panel head: each row
+  // jumps to that dungeon's gate level and shows its bosses
+  if (el.dungeonStrip) {
+    const cur = stageDef(sel).dungeon;
+    el.dungeonStrip.innerHTML = BIOMES.map((b, i) => {
+      const gate = i * BIOME_SPAN + 1;
+      const unlocked = meta.stageUnlocked(gate);
+      const on = cur && cur.id === b.id;
+      return `<button type="button" role="option" aria-selected="${on}" data-dungeon="${b.id}" data-gate="${gate}"
+        class="dungeon${on ? ' is-on' : ''}${unlocked ? '' : ' is-locked'}"
+        title="${esc(b.ko)} · S${gate}~ · ${esc(b.bosses.map((k) => BOSS_LABEL[k]).join(' / '))}">
+        <b>${b.badge}</b>${esc(b.ko)}<small>${gate}+ · ${esc(b.bosses.map((k) => BOSS_LABEL[k])[0])}</small>
+      </button>`;
+    }).join('');
+    if (el.dungeonOpenBadge && cur) el.dungeonOpenBadge.textContent = cur.badge;
+    if (el.dungeonOpenName && cur) el.dungeonOpenName.textContent = cur.short;
+  }
   el.stageStrip.innerHTML = Array.from({ length: last }, (_, i) => {
     const n = i + 1;
     const st = stageDef(n);
@@ -457,7 +480,8 @@ function renderStages() {
     </button>`;
   }).join('');
   const st = stageDef(sel);
-  el.stageDesc.textContent = `S${sel} ${st.name} · ${st.theme.ko} · 보스 ${st.bossNames.join(' / ')}${st.bossCycleLabel ? ` · ${st.bossCycleLabel}` : ''}`;
+  const d = st.dungeon;
+  el.stageDesc.textContent = `${d.badge} ${d.ko} ${d.floor}층 · S${sel} · 보스 ${st.bossNames.join(' / ')}${st.bossCycleLabel ? ` · ${st.bossCycleLabel}` : ''}`;
   // keep the selected card in view without scrolling the page itself
   const idx = Math.max(0, sel - 1);
   const cardW = 62;
@@ -1092,7 +1116,9 @@ function updateHud(s) {
   el.xpFill.style.width = `${Math.min(100, (s.xp / Math.max(1, s.xpNeed)) * 100)}%`;
   el.lvNum.textContent = String(s.level);
   el.timer.textContent = fmtTime(s.time);
-  el.waveChip.textContent = `S${s.stage} · 웨이브 ${s.wave}`;
+  el.waveChip.textContent = s.dungeon
+    ? `${s.dungeon.badge} ${s.dungeon.short} · S${s.stage} · 웨이브 ${s.wave}`
+    : `S${s.stage} · 웨이브 ${s.wave}`;
   el.killChip.textContent = `☠ ${s.kills}`;
   el.runGold.textContent = `💰 ${s.gold}  💎 ${s.gems}`;
   // element skill card: name + level, pulsing on every cast
@@ -1340,6 +1366,38 @@ el.stageStrip.addEventListener('click', (e) => {
     sfx.click();
     renderStages();
     updateCta();
+  }
+});
+
+el.dungeonOpen.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const open = el.dungeonStrip.hidden;
+  el.dungeonStrip.hidden = !open;
+  el.dungeonOpen.setAttribute('aria-expanded', String(open));
+});
+
+document.addEventListener('click', (e) => {
+  if (!el.dungeonStrip || el.dungeonStrip.hidden) return;
+  if (el.dungeonStrip.contains(e.target) || el.dungeonOpen.contains(e.target)) return;
+  el.dungeonStrip.hidden = true;
+  el.dungeonOpen.setAttribute('aria-expanded', 'false');
+});
+
+el.dungeonStrip.addEventListener('click', (e) => {
+  const b = e.target.closest('.dungeon');
+  if (!b) return;
+  const gate = Number(b.dataset.gate);
+  const biome = BIOMES.find((x) => x.id === b.dataset.dungeon);
+  if (!biome) return;
+  el.dungeonStrip.hidden = true;
+  el.dungeonOpen.setAttribute('aria-expanded', 'false');
+  if (meta.selectStage(gate)) {
+    sfx.click();
+    renderStages();
+    updateCta();
+    toast(`${biome.badge} ${biome.ko} 입장 · S${gate}`);
+  } else {
+    toast(`${biome.ko}은 S${gate}부터 열려요 (S${meta.progress.cleared + 1}까지 도전 가능)`);
   }
 });
 
@@ -1831,6 +1889,7 @@ window.__dragonSurvivor = {
         n: st.n,
         name: st.name,
         theme: st.theme.ko,
+        dungeon: st.dungeon,
         duration: st.duration,
         waveCount: st.waveCount,
         bossTimes: st.bossTimes,
@@ -1850,6 +1909,18 @@ window.__dragonSurvivor = {
       };
     },
     /** Ten-boss catalog with each boss's three moves, for tests/screenshots. */
+    dungeonList: () =>
+      BIOMES.map((b, i) => ({
+        id: b.id,
+        ko: b.ko,
+        short: b.short,
+        badge: b.badge,
+        gate: i * BIOME_SPAN + 1,
+        bosses: b.bosses,
+        mobs: b.mobs.map((m) => m[0]),
+        unlocked: meta.stageUnlocked(i * BIOME_SPAN + 1),
+      })),
+    preloadBoss: (kind) => (arena ? loadBossAsset(kind).then(() => !!bossAsset(kind)) : Promise.resolve(false)),
     bossCatalog: () =>
       BOSS_KINDS.map((kind, index) => ({
         index,

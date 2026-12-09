@@ -520,8 +520,91 @@ body.in-battle #app {
 /* ---------------------------------------------------------- stage ladder */
 
 .stage-panel {
+  position: relative;
   margin-top: 12px;
   padding: 10px 10px 9px;
+}
+
+/* dungeon picker: one compact button in the panel head that opens the six
+   dungeons as a dropdown (the home screen has no room for a second row) */
+.dungeon-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  margin-right: 6px;
+  padding: 3px 8px 3px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(139, 92, 255, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(180, 150, 255, 0.4);
+  color: #e8dcff;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.dungeon-open i {
+  font-style: normal;
+  font-size: 8px;
+  opacity: 0.7;
+}
+
+.dungeon-strip {
+  position: absolute;
+  top: 32px;
+  right: 8px;
+  z-index: 6;
+  display: grid;
+  gap: 2px;
+  min-width: 190px;
+  padding: 6px;
+  border-radius: 13px;
+  background: rgba(14, 9, 28, 0.98);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(160, 130, 255, 0.28);
+}
+
+.dungeon-strip[hidden] {
+  display: none;
+}
+
+.dungeon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #d8d0f4;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dungeon b {
+  font-size: 13px;
+}
+
+.dungeon small {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: 700;
+  color: #8f85b8;
+}
+
+.dungeon.is-on {
+  background: linear-gradient(150deg, rgba(139, 92, 255, 0.55), rgba(40, 26, 80, 0.6));
+  color: #fff;
+}
+
+.dungeon.is-locked {
+  opacity: 0.45;
+}
+
+.dungeon.is-here small {
+  color: #ffd27a;
 }
 
 .stage-strip {
@@ -532,10 +615,6 @@ body.in-battle #app {
   scrollbar-width: none;
   scroll-snap-type: x proximity;
   -webkit-overflow-scrolling: touch;
-}
-
-.stage-strip::-webkit-scrollbar {
-  display: none;
 }
 
 .stage {

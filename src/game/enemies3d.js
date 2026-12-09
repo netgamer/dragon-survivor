@@ -13,7 +13,74 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeSiblingsByMaterial } from '../merge-parts.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { MOB_GEO } from './models/mob-geo.js';
+import { BOSS_MODEL } from './models/boss/index.js';
+
+/* --------------------------------------------------- baked CC0 models -- */
+
+/**
+ * The crowd monsters are CC0 models (Quaternius / KayKit) flattened offline:
+ * bind pose merged, vertex colours sampled from the atlas, quantised. Decoding
+ * one is a few typed-array views, and the geometry is then drawn from one
+ * InstancedMesh per monster type exactly like the hand-built shapes were — so
+ * the poly-count went up but the draw-call bill did not.
+ */
+const modelGeo = new Map();
+const b64 = (s) => {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+
+function decodeModel(name) {
+  const rec = MOB_GEO.enemies[name] || MOB_GEO.props[name];
+  if (!rec) return null;
+  if (modelGeo.has(name)) return modelGeo.get(name);
+  const [sx, sy, sz] = [rec.max[0] - rec.min[0], rec.max[1] - rec.min[1], rec.max[2] - rec.min[2]];
+  const p = b64(rec.pos);
+  const pos = new Float32Array(rec.count * 3);
+  const view = new Int16Array(p.buffer, p.byteOffset, rec.count * 3);
+  for (let i = 0; i < rec.count; i++) {
+    pos[i * 3] = rec.min[0] + ((view[i * 3] + 32767) / 65534) * sx;
+    pos[i * 3 + 1] = rec.min[1] + ((view[i * 3 + 1] + 32767) / 65534) * sy;
+    pos[i * 3 + 2] = rec.min[2] + ((view[i * 3 + 2] + 32767) / 65534) * sz;
+  }
+  const nraw = b64(rec.nrm);
+  const nrm = new Float32Array(rec.count * 3);
+  const nview = new Int8Array(nraw.buffer, nraw.byteOffset, rec.count * 3);
+  for (let i = 0; i < nrm.length; i++) nrm[i] = nview[i] / 127;
+  const craw = b64(rec.col);
+  const col = new Float32Array(rec.count * 3);
+  for (let i = 0; i < col.length; i++) col[i] = craw[i] / 255;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (rec.idx) {
+    const iraw = b64(rec.idx);
+    const idx = rec.count > 65535 ? new Uint32Array(iraw.buffer.slice(iraw.byteOffset, iraw.byteOffset + iraw.length)) : new Uint16Array(iraw.buffer.slice(iraw.byteOffset, iraw.byteOffset + iraw.length));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  }
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
+  modelGeo.set(name, geo);
+  return geo;
+}
+
+/** Geometry of a baked prop (used by the battlefield dressing). */
+export function propGeometry(name) {
+  return decodeModel(name);
+}
+
+/** Geometry of a baked crowd monster by model name (viewers / tools). */
+export function mobModelGeometry(name) {
+  return decodeModel(name);
+}
 
 /* -------------------------------------------------------------- helpers -- */
 
@@ -599,6 +666,9 @@ function knightGeo() {
 
 /** Bosses are individual groups so they can glow and animate individually. */
 export function buildBoss(kind) {
+  // model-only lords fall back to the body they are closest to when their
+  // skinned GLB has not arrived (first frame of a stage, or a failed fetch)
+  if (kind === 'glacier-dragon') kind = 'storm-wyvern';
   const g = new THREE.Group();
   const glowMat = new THREE.MeshStandardMaterial({
     color: 0xffb066,
@@ -1404,6 +1474,107 @@ export function buildBoss(kind) {
     pool.position.y = 0.05;
     g.add(pool);
     g.userData.parts = { wingL, wingR, head, tail, core, shards, aura, pool };
+  } else if (kind === 'forest-spider') {
+    // static fallback: the crowd spider blown up to boss size (the skinned
+    // queen replaces it as soon as her GLB is loaded)
+    const geo = enemyGeometry('spider');
+    const body = new THREE.Mesh(
+      geo,
+      new THREE.MeshPhongMaterial({ vertexColors: true, color: 0xd8b0a0, shininess: 50, specular: 0xc8a070, emissive: 0x1a0f06 })
+    );
+    const h = 0.45;
+    body.scale.setScalar(BOSSES['forest-spider'].height / h);
+    g.add(body);
+    const aura = new THREE.Mesh(
+      torus(0.95, 0.055, 6, 28),
+      new THREE.MeshBasicMaterial({ color: 0xffb04d, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+    );
+    aura.rotation.x = Math.PI / 2;
+    aura.position.y = 0.1;
+    g.add(aura);
+    const pool = new THREE.Mesh(
+      new THREE.CircleGeometry(1.8, 24),
+      new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+    );
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = 0.05;
+    g.add(pool);
+    g.userData.parts = { body, aura, pool };
+  } else if (kind === 'rock-titan' || kind === 'gold-golem') {
+    // A walking mountain: the elite golem's silhouette at boss scale, banded
+    // with glowing seams so it reads as a boss and not a big mob.
+    const gold = kind === 'gold-golem';
+    const skin = new THREE.MeshStandardMaterial({
+      color: gold ? 0xffc35c : 0x8b83a8,
+      roughness: gold ? 0.28 : 0.9,
+      metalness: gold ? 0.85 : 0.12,
+      flatShading: true,
+      emissive: gold ? 0x3a2404 : 0x181228,
+      emissiveIntensity: 1.1,
+    });
+    const seam = new THREE.MeshBasicMaterial({ color: gold ? 0xffe090 : 0x8f7bff, toneMapped: false });
+    const body = new THREE.Mesh(new THREE.IcosahedronGeometry(1.0, 1), skin);
+    body.scale.set(1.0, 1.25, 0.9);
+    body.position.y = 1.55;
+    g.add(body);
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.62, 0), skin);
+    crown.position.y = 2.72;
+    g.add(crown);
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(sph(0.13, 8, 6), seam);
+      eye.position.set(s * 0.3, 2.78, 0.5);
+      g.add(eye);
+      const arm = new THREE.Group();
+      arm.position.set(s * 1.05, 1.9, 0.05);
+      g.add(arm);
+      const upper = new THREE.Mesh(cyl(0.3, 0.36, 1.0, 6), skin);
+      upper.position.y = -0.45;
+      arm.add(upper);
+      const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(0.44, 0), skin);
+      fist.position.set(0, -1.05, 0.12);
+      arm.add(fist);
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const vein = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.5, 0.07), seam);
+      vein.position.set(Math.cos(a) * 0.55, 1.5 + Math.sin(i * 2) * 0.35, Math.sin(a) * 0.5);
+      vein.rotation.set(Math.sin(a) * 0.4, a, Math.cos(a) * 0.4);
+      g.add(vein);
+    }
+    // A spiked crown of boulders around the shoulders. From the 76° camera the
+    // round body would otherwise read as a plain ball, with no silhouette of
+    // its own to say "boss".
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.05, 5), skin);
+      spike.position.set(Math.cos(a) * 1.02, 2.25, Math.sin(a) * 0.92);
+      spike.rotation.set(Math.sin(a) * 0.72, -a, Math.cos(a) * -0.72);
+      g.add(spike);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.4, 4), seam);
+      tip.position.set(Math.cos(a) * 1.36, 2.56, Math.sin(a) * 1.22);
+      tip.rotation.copy(spike.rotation);
+      g.add(tip);
+    }
+    for (const s of [-1, 1]) {
+      const leg = new THREE.Mesh(cyl(0.26, 0.32, 0.9, 6), skin);
+      leg.position.set(s * 0.42, 0.55, 0);
+      g.add(leg);
+    }
+    const aura = new THREE.Mesh(
+      torus(1.15, 0.06, 6, 30),
+      new THREE.MeshBasicMaterial({ color: gold ? 0xffd35c : 0xb09cff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+    );
+    aura.rotation.x = Math.PI / 2;
+    aura.position.y = 0.1;
+    g.add(aura);
+    const pool = new THREE.Mesh(
+      new THREE.CircleGeometry(2.1, 26),
+      new THREE.MeshBasicMaterial({ color: gold ? 0xffb030 : 0x6a4dff, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+    );
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = 0.05;
+    g.add(pool);
+    g.userData.parts = { body, crown, aura, pool };
   } else {
     // magma golem
     const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 1), rock);
@@ -1485,10 +1656,318 @@ export function buildBoss(kind) {
 /* ---------------------------------------------------------------- table -- */
 
 export const ENEMY_TYPES = {
+  /* ---------------------------------------------- forest / general -- */
   slime: { name: '슬라임', geo: slimeGeo, hp: 18, speed: 1.5, dmg: 7, xp: 1, gold: 1, radius: 0.42, cap: 70, y: 0.0 },
   goblin: { name: '고블린', geo: goblinGeo, hp: 30, speed: 2.2, dmg: 9, xp: 2, gold: 2, radius: 0.38, cap: 64, y: 0.0 },
   bat: { name: '박쥐', geo: batGeo, hp: 16, speed: 3.1, dmg: 6, xp: 1, gold: 1, radius: 0.3, cap: 56, y: 1.1, fly: true },
-  skeleton: { name: '해골 병사', geo: skeletonGeo, hp: 46, speed: 1.9, dmg: 11, xp: 3, gold: 3, radius: 0.36, cap: 56, y: 0.0 },
+  wasp: {
+    name: '말벌',
+    model: 'wasp',
+    hp: 15,
+    speed: 3.25,
+    dmg: 5,
+    xp: 1,
+    gold: 1,
+    radius: 0.3,
+    cap: 56,
+    y: 0.0,
+    fly: true,
+    mat: { shininess: 70, specular: 0xffe8a0, emissive: 0x2a1c04 },
+  },
+  spider: {
+    name: '숲 거미',
+    model: 'spider',
+    hp: 24,
+    speed: 2.7,
+    dmg: 8,
+    xp: 2,
+    gold: 2,
+    radius: 0.34,
+    cap: 50,
+    y: 0.0,
+    mat: { shininess: 40, specular: 0x8f7a70, emissive: 0x140a08 },
+  },
+
+  /* --------------------------------------------------------- stone -- */
+  crab: {
+    name: '바위 크랩',
+    model: 'crab',
+    hp: 58,
+    speed: 1.7,
+    dmg: 12,
+    xp: 3,
+    gold: 3,
+    radius: 0.42,
+    cap: 40,
+    y: 0.0,
+    armor: 0.18,
+    mat: { shininess: 55, specular: 0xd8d0e8, emissive: 0x120e1c, flatShading: true },
+  },
+  boneminion: {
+    name: '해골 병사',
+    model: 'boneminion',
+    hp: 38,
+    speed: 2.0,
+    dmg: 9,
+    xp: 2,
+    gold: 2,
+    radius: 0.34,
+    cap: 52,
+    y: 0.0,
+    mat: { shininess: 55, specular: 0xffffff, emissive: 0x0a0c14 },
+  },
+  skeleton: {
+    name: '해골 전사',
+    model: 'skeleton',
+    hp: 88,
+    speed: 1.85,
+    dmg: 14,
+    xp: 4,
+    gold: 4,
+    radius: 0.4,
+    cap: 40,
+    y: 0.0,
+    armor: 0.22,
+    mat: { shininess: 60, specular: 0xffffff, emissive: 0x0a0c14 },
+  },
+  gargoyle: { name: '가고일', geo: gargoyleGeo, hp: 70, speed: 2.9, dmg: 13, xp: 4, gold: 4, radius: 0.38, cap: 40, y: 1.0, fly: true },
+  golem: { name: '돌 골렘', geo: golemGeo, hp: 190, speed: 1.15, dmg: 17, xp: 9, gold: 9, radius: 0.62, cap: 22, y: 0.0, elite: true },
+
+  /* --------------------------------------------------------- steel -- */
+  knight: {
+    name: '갑옷 기사',
+    model: 'knight',
+    hp: 160,
+    speed: 1.6,
+    dmg: 18,
+    xp: 6,
+    gold: 6,
+    radius: 0.46,
+    cap: 30,
+    y: 0.0,
+    armor: 0.25,
+    mat: { shininess: 110, specular: 0xdfe6f6, emissive: 0x14161e },
+  },
+  mech: {
+    name: '경비 메크',
+    model: 'mech',
+    hp: 120,
+    speed: 2.0,
+    dmg: 15,
+    xp: 5,
+    gold: 5,
+    radius: 0.4,
+    cap: 34,
+    y: 0.0,
+    armor: 0.3,
+    mat: { shininess: 130, specular: 0xcfe0f0, emissive: 0x0c141c },
+  },
+  steelskull: {
+    name: '강철 해골',
+    model: 'skeleton',
+    tint: 0x9fb6c8,
+    hp: 110,
+    speed: 1.8,
+    dmg: 15,
+    xp: 5,
+    gold: 5,
+    radius: 0.4,
+    cap: 36,
+    y: 0.0,
+    armor: 0.3,
+    mat: { shininess: 110, specular: 0xe8f2ff, emissive: 0x0c141c },
+  },
+  forgeimp: {
+    name: '용광로 임프',
+    model: 'demon',
+    tint: 0xffb060,
+    hp: 34,
+    speed: 2.45,
+    dmg: 9,
+    xp: 3,
+    gold: 3,
+    radius: 0.32,
+    cap: 38,
+    y: 0.0,
+    mat: { shininess: 60, specular: 0xffc890, emissive: 0x2a0e04 },
+    ranged: { range: 5.4, cd: 1.9, speed: 7.4, dmg: 10, color: 0xffa050, r: 0.2 },
+  },
+
+  /* ----------------------------------------------------------- ice -- */
+  wisp: {
+    name: '서리 정령',
+    geo: wispGeo,
+    hp: 34,
+    speed: 1.7,
+    dmg: 9,
+    xp: 3,
+    gold: 3,
+    radius: 0.3,
+    cap: 40,
+    y: 0.8,
+    fly: true,
+    ranged: { range: 5.8, cd: 2.3, speed: 6.4, dmg: 11, color: 0x8fe6ff, r: 0.22 },
+  },
+  icegolem: {
+    name: '서리 골렘',
+    geoKey: 'golem',
+    tint: 0xa8e0ff,
+    hp: 175,
+    speed: 1.15,
+    dmg: 17,
+    xp: 9,
+    gold: 9,
+    radius: 0.6,
+    cap: 20,
+    y: 0.0,
+    elite: true,
+    mat: { emissive: 0x0e2a3a, shininess: 90, specular: 0xdff4ff },
+  },
+  hedgehog: {
+    name: '서리 고슴도치',
+    model: 'hedgehog',
+    hp: 26,
+    speed: 2.9,
+    dmg: 9,
+    xp: 2,
+    gold: 2,
+    radius: 0.3,
+    cap: 44,
+    y: 0.0,
+    mat: { shininess: 80, specular: 0xe8f8ff, emissive: 0x102836 },
+  },
+  frostbone: {
+    name: '빙하 해골',
+    model: 'boneminion',
+    tint: 0xbfe8ff,
+    hp: 62,
+    speed: 1.9,
+    dmg: 12,
+    xp: 3,
+    gold: 3,
+    radius: 0.34,
+    cap: 40,
+    y: 0.0,
+    mat: { shininess: 90, specular: 0xe8f8ff, emissive: 0x0e2432 },
+  },
+
+  /* ---------------------------------------------------------- gold -- */
+  rat: {
+    name: '갱도 쥐',
+    model: 'rat',
+    hp: 18,
+    speed: 3.2,
+    dmg: 6,
+    xp: 1,
+    gold: 2,
+    radius: 0.26,
+    cap: 60,
+    y: 0.0,
+    mat: { shininess: 30, specular: 0x9a8060, emissive: 0x14100a },
+  },
+  goldimp: {
+    name: '금광 임프',
+    model: 'demon',
+    tint: 0xffd070,
+    hp: 32,
+    speed: 2.5,
+    dmg: 9,
+    xp: 3,
+    gold: 4,
+    radius: 0.32,
+    cap: 38,
+    y: 0.0,
+    mat: { shininess: 90, specular: 0xffe8a0, emissive: 0x2a1e04 },
+    ranged: { range: 5.4, cd: 1.9, speed: 7.0, dmg: 10, color: 0xffd35c, r: 0.2 },
+  },
+  gemgolem: {
+    name: '보석 골렘',
+    geoKey: 'golem',
+    tint: 0xffc860,
+    hp: 185,
+    speed: 1.1,
+    dmg: 18,
+    xp: 9,
+    gold: 12,
+    radius: 0.6,
+    cap: 18,
+    y: 0.0,
+    elite: true,
+    mat: { emissive: 0x2a1a04, shininess: 110, specular: 0xfff0c0 },
+  },
+  cavespider: {
+    name: '동굴 전갈',
+    model: 'spider',
+    tint: 0x9a7a60,
+    hp: 72,
+    speed: 2.75,
+    dmg: 14,
+    xp: 4,
+    gold: 4,
+    radius: 0.38,
+    cap: 30,
+    y: 0.0,
+    mat: { shininess: 50, specular: 0xc8a070, emissive: 0x1a0f06 },
+  },
+
+  /* ---------------------------------------------------------- fire -- */
+  magmaslime: {
+    name: '마그마 슬라임',
+    geoKey: 'slime',
+    tint: 0xff8a44,
+    hp: 40,
+    speed: 1.55,
+    dmg: 9,
+    xp: 2,
+    gold: 2,
+    radius: 0.42,
+    cap: 50,
+    y: 0.0,
+    mat: { transparent: true, opacity: 0.86, shininess: 110, specular: 0xffd0a0, emissive: 0x5a1a04, depthWrite: false },
+  },
+  fireimp: {
+    name: '화염 임프',
+    model: 'demon',
+    tint: 0xff6a48,
+    hp: 36,
+    speed: 2.5,
+    dmg: 10,
+    xp: 3,
+    gold: 3,
+    radius: 0.32,
+    cap: 40,
+    y: 0.0,
+    mat: { shininess: 60, specular: 0xffb090, emissive: 0x3a0a06 },
+    ranged: { range: 5.4, cd: 1.9, speed: 7.2, dmg: 11, color: 0xff8a3c, r: 0.2 },
+  },
+  orc: {
+    name: '화산 오크',
+    model: 'orc',
+    hp: 100,
+    speed: 2.15,
+    dmg: 16,
+    xp: 4,
+    gold: 4,
+    radius: 0.44,
+    cap: 36,
+    y: 0.0,
+    mat: { shininess: 22, specular: 0x8a7a5a, emissive: 0x140a06 },
+  },
+  balrog: {
+    name: '발록',
+    model: 'balrog',
+    tint: 0xff7a5a,
+    hp: 190,
+    speed: 1.95,
+    dmg: 22,
+    xp: 10,
+    gold: 10,
+    radius: 0.5,
+    cap: 20,
+    y: 0.0,
+    elite: true,
+    mat: { shininess: 70, specular: 0xffc0a0, emissive: 0x4a0e04 },
+  },
   imp: {
     name: '화염 임프',
     geo: impGeo,
@@ -1523,17 +2002,176 @@ export const ENEMY_TYPES = {
 };
 
 export const BOSSES = {
-  'goblin-king': { name: '고블린 대왕', hpMul: 9, dmg: 18, radius: 1.15, xp: 60, gold: 60, height: 2.6, flyH: 0 },
-  'bone-knight': { name: '해골 기사', hpMul: 13, dmg: 22, radius: 1.2, xp: 90, gold: 90, height: 2.8, flyH: 0 },
-  'magma-golem': { name: '용암 골렘', hpMul: 18, dmg: 26, radius: 1.5, xp: 140, gold: 140, height: 3.0, flyH: 0 },
-  'storm-wyvern': { name: '폭풍 와이번', hpMul: 16, dmg: 24, radius: 1.3, xp: 130, gold: 130, height: 2.6, flyH: 0.85, fly: true },
-  'frost-lich': { name: '서리 리치', hpMul: 20, dmg: 28, radius: 1.25, xp: 170, gold: 170, height: 2.7, flyH: 0.35, fly: true },
+  'goblin-king': { name: '고블린 대왕', hpMul: 9, dmg: 18, radius: 1.15, xp: 60, gold: 60, height: 3.4, flyH: 0, rig: 'goblin-king' },
+  'bone-knight': { name: '해골 기사', hpMul: 13, dmg: 22, radius: 1.2, xp: 90, gold: 90, height: 3.6, flyH: 0, rig: 'bone-knight' },
+  'magma-golem': { name: '용암 군주', hpMul: 18, dmg: 26, radius: 1.5, xp: 140, gold: 140, height: 3.0, flyH: 0 },
+  'storm-wyvern': { name: '폭풍 와이번', hpMul: 16, dmg: 24, radius: 1.3, xp: 130, gold: 130, height: 3.2, flyH: 0.9, fly: true, rig: 'storm-wyvern' },
+  'frost-lich': { name: '서리 리치', hpMul: 20, dmg: 28, radius: 1.25, xp: 170, gold: 170, height: 3.4, flyH: 0.4, fly: true, rig: 'frost-lich' },
   'abyss-hydra': { name: '심연의 히드라', hpMul: 24, dmg: 30, radius: 1.45, xp: 210, gold: 210, height: 3.0, flyH: 0 },
-  'dune-scorpion': { name: '사막 스콜피온 킹', hpMul: 26, dmg: 32, radius: 1.4, xp: 240, gold: 240, height: 2.8, flyH: 0 },
+  'dune-scorpion': { name: '스콜피온 킹', hpMul: 26, dmg: 32, radius: 1.4, xp: 240, gold: 240, height: 2.8, flyH: 0 },
   'thunder-griffin': { name: '천둥 그리핀', hpMul: 28, dmg: 34, radius: 1.35, xp: 270, gold: 270, height: 2.9, flyH: 0.9, fly: true },
-  'iron-titan': { name: '강철 타이탄', hpMul: 34, dmg: 36, radius: 1.6, xp: 320, gold: 320, height: 3.3, flyH: 0 },
-  'void-dragon': { name: '공허 드래곤 로드', hpMul: 40, dmg: 40, radius: 1.55, xp: 380, gold: 380, height: 3.1, flyH: 0.3, fly: true },
+  'iron-titan': { name: '강철 타이탄', hpMul: 34, dmg: 36, radius: 1.6, xp: 320, gold: 320, height: 4.4, flyH: 0, rig: 'iron-titan' },
+  'void-dragon': { name: '공허 드래곤 로드', hpMul: 40, dmg: 40, radius: 1.55, xp: 380, gold: 380, height: 3.8, flyH: 0.4, fly: true, rig: 'dragon-evo', tint: 0xa96bff },
+  'forest-spider': { name: '숲 거미 여왕', hpMul: 12, dmg: 20, radius: 1.3, xp: 80, gold: 80, height: 2.6, flyH: 0, rig: 'forest-spider' },
+  'rock-titan': { name: '바위 거신', hpMul: 30, dmg: 34, radius: 1.6, xp: 260, gold: 260, height: 3.2, flyH: 0 },
+  'glacier-dragon': { name: '빙하 드래곤', hpMul: 26, dmg: 30, radius: 1.45, xp: 230, gold: 230, height: 3.6, flyH: 0.5, fly: true, rig: 'dragon-evo', tint: 0xbfe8ff },
+  'gold-golem': { name: '황금 골렘 킹', hpMul: 32, dmg: 32, radius: 1.55, xp: 280, gold: 420, height: 3.1, flyH: 0 },
 };
+
+/* --------------------------------------------------------- boss rigs -- */
+
+/**
+ * Skinned bosses: one or two on screen at a time, so a real GLB with three
+ * clips (idle / walk / attack) is affordable where the crowd would not be.
+ * The models are the CC0 originals with only the fight's clips kept and the
+ * atlas re-encoded at 256 px (work/models/bake_run.py).
+ */
+const rigAssets = new Map();
+const rigLoaded = new Map();
+
+export function bossRigInfo(kind) {
+  const def = BOSSES[kind];
+  if (!def || !def.rig) return null;
+  return def;
+}
+
+/** Load (once) the skinned model for a boss kind. Resolves to null on failure. */
+export function loadBossAsset(kind) {
+  const def = BOSSES[kind];
+  if (!def || !def.rig) return Promise.resolve(null);
+  const id = def.rig;
+  if (rigAssets.has(id)) return rigAssets.get(id);
+  const url = BOSS_MODEL[id];
+  if (!url) return Promise.resolve(null);
+  const p = new Promise((resolve) => {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    loader.load(
+      url,
+      (gltf) => {
+        rigLoaded.set(id, gltf);
+        resolve(gltf);
+      },
+      undefined,
+      (err) => {
+        console.warn('[enemies3d] boss model failed', id, err);
+        resolve(null);
+      }
+    );
+  });
+  rigAssets.set(id, p);
+  return p;
+}
+
+/** Synchronous peek: the loaded gltf, or null while it is still coming. */
+export function bossAsset(kind) {
+  const def = BOSSES[kind];
+  if (!def || !def.rig) return null;
+  return rigLoaded.get(def.rig) || null;
+}
+
+/**
+ * Wrap a loaded boss GLB in the group the arena animates: model scaled to the
+ * boss's declared height with its feet on the ground, three actions wired to a
+ * mixer, plus the ground ring and pool every boss uses for presence.
+ */
+export function buildBossRig(kind, gltf) {
+  const def = BOSSES[kind];
+  const g = new THREE.Group();
+  const root = cloneSkinned(gltf.scene);
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const k = def.height / Math.max(0.001, size.y);
+  root.scale.setScalar(k);
+  root.position.y = -box.min.y * k;
+  if (def.yaw) root.rotation.y = def.yaw;
+  // the 76° camera looks almost straight down: a small forward lean shows the
+  // boss's chest, head and weapon instead of only its shoulders
+  root.rotation.x = -0.28;
+  if (def.tint) {
+    const tint = new THREE.Color(def.tint);
+    root.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      const next = mats.map((m) => {
+        const c = m.clone();
+        c.color.multiply(tint);
+        if (c.emissive) c.emissive.multiplyScalar(1.6);
+        return c;
+      });
+      o.material = Array.isArray(o.material) ? next : next[0];
+    });
+  }
+  g.add(root);
+
+  const mixer = new THREE.AnimationMixer(root);
+  const actions = {};
+  for (const clip of gltf.animations) {
+    const a = mixer.clipAction(clip);
+    a.enabled = true;
+    const n = clip.name.toLowerCase();
+    if (n.includes('idle')) actions.idle = a;
+    else if (n.includes('flying')) actions.walk = a;
+    else if (n.includes('walk') || n.includes('run')) actions.walk = a;
+    else if (n.includes('attack') || n.includes('punch') || n.includes('slash') || n.includes('headbutt') || n.includes('spellcast') || n.includes('chop') || n.includes('shoot')) actions.attack = a;
+  }
+  actions.idle = actions.idle || Object.values(actions)[0];
+  actions.walk = actions.walk || actions.idle;
+  actions.attack = actions.attack || actions.walk;
+  if (actions.idle) {
+    actions.idle.reset().play();
+  }
+  if (actions.walk && actions.walk !== actions.idle) {
+    actions.walk.reset().play();
+    actions.walk.setEffectiveWeight(0);
+  }
+  if (actions.attack && actions.attack !== actions.idle && actions.attack !== actions.walk) {
+    actions.attack.setLoop(THREE.LoopOnce, 1);
+    actions.attack.clampWhenFinished = true;
+    actions.attack.reset();
+    actions.attack.play();
+    actions.attack.setEffectiveWeight(0);
+  }
+
+  const color = def.tint || 0xffb04d;
+  const aura = new THREE.Mesh(
+    torus(0.95, 0.055, 6, 28),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+  );
+  aura.rotation.x = Math.PI / 2;
+  aura.position.y = 0.08;
+  g.add(aura);
+  const pool = new THREE.Mesh(
+    new THREE.CircleGeometry(1.8, 24),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+  );
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.y = 0.05;
+  g.add(pool);
+
+  g.userData.parts = { root, aura, pool, mixer };
+  g.userData.rig = { mixer, actions, mode: 'idle', blend: 0 };
+  return g;
+}
+
+/** Cross-fade a rig between idle / walk / attack without restarting loops. */
+export function setBossRigMode(rig, mode) {
+  if (!rig || rig.mode === mode) return;
+  const from = rig.actions[rig.mode];
+  const to = rig.actions[mode] || rig.actions.idle;
+  rig.mode = mode;
+  if (!to) return;
+  if (mode === 'attack') to.reset();
+  to.enabled = true;
+  to.setEffectiveWeight(1);
+  to.play();
+  if (from && from !== to) from.crossFadeTo(to, mode === 'attack' ? 0.08 : 0.22, false);
+}
+
+/** SkeletonUtils.clone keeps the bone graph wired to the new skeleton. */
+
 
 /* ------------------------------------------------------------ materials -- */
 
@@ -1548,6 +2186,22 @@ const matCache = new Map();
 export function enemyMaterial(type = 'slime') {
   let mat = matCache.get(type);
   if (mat) return mat;
+  // baked models and their tinted variants declare their own surface; the
+  // colour multiplies the vertex colours sampled from the CC0 atlas
+  const def = ENEMY_TYPES[type];
+  if (def && def.mat) {
+    mat = new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      color: def.tint || 0xffffff,
+      flatShading: false,
+      ...def.mat,
+    });
+    // a hair of self-light keeps the CC0 creatures separated from the dark
+    // dungeon floor at the 76° camera, where their shadows sit on top of them
+    mat.emissive.multiplyScalar(1.6);
+    matCache.set(type, mat);
+    return mat;
+  }
   switch (type) {
     case 'slime':
       mat = new THREE.MeshPhongMaterial({
@@ -1682,8 +2336,12 @@ export function slimeFace() {
 /** Cached geometry per type (built once). */
 const geoCache = new Map();
 export function enemyGeometry(type) {
-  if (!geoCache.has(type)) geoCache.set(type, ENEMY_TYPES[type].geo());
-  return geoCache.get(type);
+  const def = ENEMY_TYPES[type];
+  const key = def?.model || def?.geoKey || type;
+  const model = def?.model ? decodeModel(def.model) : null;
+  if (model) return model;
+  if (!geoCache.has(key)) geoCache.set(key, ENEMY_TYPES[key].geo());
+  return geoCache.get(key);
 }
 
 /**
@@ -1696,6 +2354,8 @@ export function disposeEnemyAssets() {
   matCache.clear();
   geoCache.forEach((g) => g.dispose());
   geoCache.clear();
+  modelGeo.forEach((g) => g.dispose());
+  modelGeo.clear();
   _coreGeo?.dispose();
   _coreGeo = null;
   _coreMat?.dispose();

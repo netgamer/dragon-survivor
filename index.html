@@ -70,8 +70,12 @@
           <div class="panel stage-panel">
             <div class="panel-head">
               <h3>🗺 스테이지</h3>
+              <button class="dungeon-open" id="dungeonOpen" type="button" aria-expanded="false">
+                <span id="dungeonOpenBadge">🌲</span><span id="dungeonOpenName">숲속</span><i>▾</i>
+              </button>
               <span class="panel-tag" id="stageTag">0 / 30</span>
             </div>
+            <div class="dungeon-strip" id="dungeonStrip" role="listbox" aria-label="던전 선택" hidden></div>
             <div class="stage-strip" id="stageStrip" role="listbox" aria-label="도전할 스테이지 선택"></div>
             <p class="stage-desc" id="stageDesc"></p>
           </div>

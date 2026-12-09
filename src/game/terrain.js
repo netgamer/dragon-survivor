@@ -9,6 +9,8 @@
  */
 import * as THREE from 'three';
 import { groundTextures, runeCircleTexture, softDotTexture } from './textures.js';
+import { buildDressing } from './dressing.js';
+import { BIOMES } from './stages.js';
 
 const TAU = Math.PI * 2;
 
@@ -205,8 +207,8 @@ export function buildTerrain({ renderer, scene, rng = Math.random }) {
     disposables.push(mat);
     return mesh;
   };
-  makeCrystals(26, 0x7a5ad6, 0x2f1668);
-  makeCrystals(14, 0x4fb6d8, 0x14425e);
+  const crystalsA = makeCrystals(26, 0x7a5ad6, 0x2f1668);
+  const crystalsB = makeCrystals(14, 0x4fb6d8, 0x14425e);
 
   // --- broken columns (thin, sparse; silhouettes that frame the arena)
   const pillarGeo = new THREE.CylinderGeometry(0.17, 0.26, 1, 6, 1, false);
@@ -260,7 +262,11 @@ export function buildTerrain({ renderer, scene, rng = Math.random }) {
   group.add(spores);
   disposables.push(sporeGeo, sporeMat);
 
-  /* -------------------------------------------------------------- mist -- */
+  /* -------------------------------------------------- biome dressing -- */
+
+  // Dungeon-specific props (trees, mushrooms, columns, gears, rails, obsidian…)
+  // live in dressing.js: one InstancedMesh per family, shown by count.
+  const dressing = buildDressing({ group, rng, dummy, spot, rand });
 
   const dotTex = softDotTexture();
 
@@ -347,6 +353,7 @@ export function buildTerrain({ renderer, scene, rng = Math.random }) {
 
   function update(dt, camera) {
     t += dt;
+    dressing.update(dt, camera);
     // ground fog drifts in slow loops just above the flagstones
     for (let i = 0; i < MIST; i++) {
       const b = mistSeeds[i];
@@ -378,6 +385,7 @@ export function buildTerrain({ renderer, scene, rng = Math.random }) {
   }
 
   function dispose() {
+    dressing.dispose();
     disposables.forEach((d) => d.dispose?.());
     mistGeo.dispose();
     mistMat.dispose();
@@ -390,8 +398,38 @@ export function buildTerrain({ renderer, scene, rng = Math.random }) {
   function tint(theme) {
     if (!theme) return;
     floorMat.color.setHex(theme.floor ?? 0xffffff);
+    if (theme.floorEmissive !== undefined) floorMat.emissive.setHex(theme.floorEmissive);
     sigilMat.color.setHex(theme.sigil ?? 0x8b6cff);
+    if (theme.mist) {
+      // the haze keeps the biome's hue at a whisper: a bright palette otherwise
+      // washes the entire floor out
+      mistMat.color.setHex(theme.mist).multiplyScalar(0.22);
+    }
   }
 
-  return { group, floor, update, dispose, tint };
+  /**
+   * Swap the whole battlefield dressing for a dungeon: how many rubble stones,
+   * crystals, broken columns and glowing spores the base layers show, plus the
+   * biome prop families and ground patches from dressing.js.
+   */
+  function setBiome(dungeon, theme) {
+    const id = dungeon ? dungeon.id : 'forest';
+    const biome = BIOMES.find((b) => b.id === id) || BIOMES[0];
+    const p = biome.props;
+    const rocksN = Math.min(ROCKS, Math.max(60, Math.round(p.rocks + 50)));
+    rocks.count = rocksN;
+    rockShadows.count = rocksN;
+    crystalsA.count = Math.min(crystalsA.instanceMatrix.count, Math.round(p.crystals * 0.6));
+    crystalsB.count = Math.min(crystalsB.instanceMatrix.count, Math.round(p.crystals * 0.4));
+    crystalsA.visible = crystalsA.count > 0;
+    crystalsB.visible = crystalsB.count > 0;
+    pillars.count = Math.min(PILLARS, Math.round(p.columns * 0.45));
+    pillars.visible = pillars.count > 0;
+    spores.count = id === 'forest' ? 26 : id === 'ice' ? 10 : 0;
+    spores.visible = spores.count > 0;
+    dressing.setBiome(dungeon, theme || biome.palette);
+    tint(theme || biome.palette);
+  }
+
+  return { group, floor, update, dispose, tint, setBiome };
 }

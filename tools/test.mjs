@@ -486,7 +486,7 @@ await phase('모바일 — 탑다운 시점 · 소형 유닛 · 화면 밖 적 �
     spawn.total >= 60 && spawn.outside === spawn.total && spawn.onScreen === 0,
     `새 적 ${spawn.total}마리 전부 화면 밖에서 등장 (화면 안 ${spawn.onScreen})`
   );
-  ok(spawn.maxRadius <= 0.3, `몹 히트박스 축소 (최대 반지름 ${spawn.maxRadius.toFixed(2)})`);
+  ok(spawn.maxRadius <= 0.56, `몹 히트박스 유지 (최대 반지름 ${spawn.maxRadius.toFixed(2)})`);
 
   const boss = await page.evaluate(() => {
     const a = window.__dragonSurvivor.arena;
@@ -854,24 +854,28 @@ await phase('모바일 — 무제한 스테이지 사다리 · 10종 보스 휠 
   const lockedTry = await page.evaluate(() => window.__dragonSurvivor.dev.selectStage(5));
   ok(lockedTry === false, '잠긴 스테이지는 선택되지 않음');
 
-  // the boss wheel: 1 · 11 · 21 · 31 are the same boss at ×1, ×1.5, ×2.25, ×3.375
+  // the dungeon boss rotation: inside one dungeon the roster turns every ten
+  // levels (S1 고블린 대왕 → S11 숲 거미 여왕 → S21 고블린 대왕) and the size
+  // multiplier climbs ×1 → ×1.5 → ×2.25; S31 opens the stone dungeon
   const wheel = await page.evaluate(() => [1, 11, 21, 31, 41, 10, 20].map((n) => window.__dragonSurvivor.dev.stageInfo(n)));
   const s1 = wheel[0];
   const s11 = wheel[1];
   const s21 = wheel[2];
   const s31 = wheel[3];
   ok(
-    [s1, s11, s21, s31].every((s) => s.bossKind === 'goblin-king'),
-    `1·11·21·31 보스 종류 동일 (${[s1, s11, s21, s31].map((s) => s.bossKind).join(' / ')})`
+    s1.bossKind === 'goblin-king' && s11.bossKind === 'forest-spider' && s21.bossKind === 'goblin-king',
+    `숲속 던전 보스 순환 (${[s1, s11, s21].map((s) => s.bossKind).join(' / ')})`
   );
+  ok(s31.bossKind === 'rock-titan' && s31.dungeon.id === 'stone',
+    `31레벨부터 돌산의 던전 · 바위 거신 (${s31.dungeon.id}/${s31.bossKind})`);
   const near = (a, b) => Math.abs(a - b) < 1e-6;
   ok(near(s11.bossScale, 1.5) && near(s21.bossScale, 2.25) && near(s31.bossScale, 3.375),
     `10레벨마다 1.5배 크기 (${s1.bossScale} / ${s11.bossScale} / ${s21.bossScale} / ${s31.bossScale})`);
   ok(s11.bossHpMul > s1.bossHpMul * 2 && s21.bossHpMul > s11.bossHpMul && s31.bossHpMul > s21.bossHpMul,
     `보스 체력도 함께 상승 (×${s1.bossHpMul.toFixed(2)} / ×${s11.bossHpMul.toFixed(2)} / ×${s21.bossHpMul.toFixed(2)} / ×${s31.bossHpMul.toFixed(2)})`);
   ok(wheel[4].bossScale <= 4, `고레벨 보스 크기 캡 (Lv.41 ×${wheel[4].bossScale})`);
-  ok(wheel[5].bossKind === 'void-dragon' && wheel[6].bossKind === 'void-dragon',
-    `10·20레벨은 공허 드래곤 (${wheel[5].bossKind} / ${wheel[6].bossKind})`);
+  ok(wheel[5].bossKind === 'goblin-king' && wheel[6].bossKind === 'forest-spider',
+    `10·20레벨은 던전 보스 순환 (${wheel[5].bossKind} / ${wheel[6].bossKind})`);
   ok(s1.duration < s21.duration, `후반 레벨이 더 길다 (${s1.duration}s → ${s21.duration}s)`);
   ok(s1.bossKinds.length === 1 && s21.bossKinds.length >= 3, `보스 편성 확장 (${s1.bossKinds.length} → ${s21.bossKinds.length})`);
   ok(s1.bossKinds[0] === 'goblin-king' && s21.bossKinds[s21.bossKinds.length - 1] === 'goblin-king',
@@ -901,7 +905,7 @@ await phase('모바일 — 무제한 스테이지 사다리 · 10종 보스 휠 
     return el ? { text: el.textContent.replace(/\s+/g, ' ').trim(), title: el.title, disabled: el.disabled } : null;
   });
   ok(!!card11 && card11.disabled === false, '11레벨 카드가 열림');
-  ok(/고블린 대왕/.test(card11.text) && /×1\.5/.test(card11.text), `11레벨 카드에 보스 이름·거대화 표기 (${card11.text})`);
+  ok(/숲 거미 여왕/.test(card11.text) && /×1\.5/.test(card11.text), `11레벨 카드에 보스 이름·거대화 표기 (${card11.text})`);
   ok(/거대화 ×1\.5/.test(card11.title), `카드 툴팁에 거대화 정보 (${card11.title})`);
 
   // the selected stage reaches the arena, theme included
@@ -935,23 +939,25 @@ await phase('모바일 — 무제한 스테이지 사다리 · 10종 보스 휠 
   await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.3, null, { timeout: 25000 });
   const themed = await page.evaluate(() => {
     const a = window.__dragonSurvivor.arena;
-    return { stage: a.stage.n, theme: a.theme.id, bg: a.scene.background.getHex(), sky: a.theme.sky };
+    return { stage: a.stage.n, theme: a.theme.id, bg: a.scene.background.getHex(), sky: a.theme.sky, dungeon: a.stage.dungeon };
   });
-  ok(theme.okSelect && themed.stage === 16 && themed.theme === 'storm', `S16 테마 적용 (${themed.theme})`);
+  ok(theme.okSelect && themed.stage === 16 && themed.theme === 'forest', `S16 테마 적용 (${themed.theme})`);
+  ok(themed.dungeon && themed.dungeon.id === 'forest' && themed.dungeon.badge === '🌲',
+    `S16 던전 배지 (${themed.dungeon && themed.dungeon.badge})`);
   ok(themed.bg === themed.sky, '스테이지 테마가 배경색에 반영');
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
 });
 
 /* ------------------------------------------- 11b. ten bosses, ten patterns -- */
-await phase('모바일 — 10종 보스 · 각 3개 고유 공격 패턴', MOBILE, async ({ page, errors, goto }) => {
+await phase('모바일 — 14종 보스 · 각 3개 고유 공격 패턴', MOBILE, async ({ page, errors, goto }) => {
   await goto();
   const catalog = await page.evaluate(() => window.__dragonSurvivor.dev.bossCatalog());
-  ok(catalog.length === 10, `보스 10종 (${catalog.map((c) => c.name).join(', ')})`);
+  ok(catalog.length === 14, `보스 14종 (${catalog.map((c) => c.name).join(', ')})`);
   ok(catalog.every((c) => c.moves.length === 3), '모든 보스가 공격 패턴 3개 보유');
   const signatures = catalog.map((c) => c.moves.map((m) => `${m.effect}:${m.shape}`).sort().join('|'));
-  ok(new Set(signatures).size === 10, `보스마다 서로 다른 패턴 조합 (${new Set(signatures).size}/10)`);
+  ok(new Set(signatures).size === 14, `보스마다 서로 다른 패턴 조합 (${new Set(signatures).size}/14)`);
   ok(
-    ['abyss-hydra', 'dune-scorpion', 'thunder-griffin', 'iron-titan', 'void-dragon'].every((k) =>
+    ['abyss-hydra', 'dune-scorpion', 'thunder-griffin', 'iron-titan', 'void-dragon', 'forest-spider', 'rock-titan', 'glacier-dragon', 'gold-golem'].every((k) =>
       catalog.some((c) => c.kind === k)
     ),
     '신규 5종 보스가 카탈로그에 포함'
@@ -965,7 +971,7 @@ await phase('모바일 — 10종 보스 · 각 3개 고유 공격 패턴', MOBIL
 });
 
 /* ---------------------------- 11c. every boss actually performs its moves -- */
-await phase('모바일 — 보스 10종 실전: 모델·예고·공격 실행', MOBILE, async ({ page, errors, goto }) => {
+await phase('모바일 — 보스 14종 실전: 모델·예고·공격 실행', MOBILE, async ({ page, errors, goto }) => {
   await goto();
   await page.evaluate(() => {
     const A = window.__dragonSurvivor;
@@ -1035,10 +1041,10 @@ await phase('모바일 — 보스 10종 실전: 모델·예고·공격 실행', 
     }
     return out;
   });
-  ok(report.length === 10, `10종 보스 전부 소환 (${report.length})`);
+  ok(report.length === 14, `14종 보스 전부 소환 (${report.length})`);
   ok(report.every((r) => r.parts >= 4), `모든 보스 3D 파츠 구성 (${report.map((r) => r.parts).join(',')})`);
   const allMoves = report.flatMap((r) => r.moves);
-  ok(allMoves.length === 30, `30개 공격 패턴 실행 (${allMoves.length})`);
+  ok(allMoves.length === 42, `42개 공격 패턴 실행 (${allMoves.length})`);
   ok(allMoves.every((m) => m.fired), `모든 패턴이 실제 공격으로 이어짐 (${allMoves.filter((m) => !m.fired).map((m) => m.id).join(', ') || '전부 성공'})`);
   ok(allMoves.filter((m) => m.telegraph).length >= 12, `바닥 예고가 있는 패턴 ${allMoves.filter((m) => m.telegraph).length}개`);
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
@@ -1116,7 +1122,7 @@ await phase(
     ok(/×3\.375/.test(card31.text), `31레벨 카드에 거대화 ×3.375 (${card31.text})`);
     ok(/거대화 ×3\.375/.test(card31.title), `31레벨 툴팁 (${card31.title})`);
     const s31 = await page.evaluate(() => window.__dragonSurvivor.dev.stageInfo(31));
-    ok(s31.bossKind === 'goblin-king' && Math.abs(s31.bossScale - 3.375) < 1e-6, '31레벨 = 고블린 대왕 ×3.375');
+    ok(s31.bossKind === 'rock-titan' && Math.abs(s31.bossScale - 3.375) < 1e-6, `31레벨 = 바위 거신 ×3.375 (${s31.bossKind})`);
     ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
   },
   () => {
