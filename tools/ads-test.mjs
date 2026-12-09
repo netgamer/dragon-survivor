@@ -1,4 +1,4 @@
-import { TossRewardedAds, REWARDED_AD_GROUP_ID } from '../src/toss/ads.js';
+import { TossRewardedAds, TossAdController, REWARDED_AD_GROUP_ID, AD_GROUP_IDS, adErrorCode } from '../src/toss/ads.js';
 
 /**
  * Unit checks for the Apps in Toss rewarded-ad wrapper.
@@ -128,6 +128,85 @@ async function runCase(name, events, expected, { loadOk = true, showThrows = fal
   ad._initPromise = Promise.resolve(false);
   const result = await ad.showRewarded();
   ok(result.status === 'unsupported', `미지원 인스턴스 → unsupported (${result.status})`);
+}
+
+/* ------------------------------------- 3. placement routing · 1003 · 1005 -- */
+
+{
+  // every placement gets its own ad group: the console shows a reward per group
+  const ctl = new TossAdController({
+    gacha: 'ait.v2.live.gacha',
+    revive: 'ait.v2.live.revive',
+    gold2x: 'ait.v2.live.gold2x',
+  });
+  ok(ctl.adGroupId === 'ait.v2.live.gacha', `기본 그룹 ID는 알 뽑기 (${ctl.adGroupId})`);
+  ok(
+    ctl.slots.revive.adGroupId === 'ait.v2.live.revive' && ctl.slots.gold2x.adGroupId === 'ait.v2.live.gold2x',
+    '부활·골드 2배는 각자 다른 광고 그룹 사용'
+  );
+  ok(AD_GROUP_IDS.gacha !== undefined && AD_GROUP_IDS.revive !== undefined && AD_GROUP_IDS.gold2x !== undefined,
+    'AD_GROUP_IDS 에 세 지면이 모두 정의됨');
+
+  // no Toss bridge in node: nothing is supported and the UI hook still fires
+  let changes = 0;
+  ctl.onChange = () => changes++;
+  const supported = await ctl.init({});
+  ok(supported === false && ctl.supported === false, '브리지 없는 환경에서 컨트롤러 미지원');
+  ok(ctl.available === false, '미지원이면 available=false — 광고 버튼 전부 숨김');
+  ok(changes > 0, `상태 변화를 UI 에 알림 (${changes}회)`);
+  const offline = await ctl.showRewarded('revive');
+  ok(offline.status === 'unsupported', `미지원 환경에서 부활 광고 → unsupported (${offline.status})`);
+  const unknown = await ctl.showRewarded('nope');
+  ok(unknown.status === 'unsupported' && unknown.reason === 'unknown_placement', '없는 지면 → unsupported');
+}
+
+{
+  // 1003 (no inventory) is temporary: the placement stays usable
+  const ad = new TossRewardedAds('test-ad-group');
+  const codeErr = Object.assign(new Error('no fill'), { code: 1003 });
+  ad.loadFn = Object.assign(
+    (params) => {
+      setTimeout(() => params.onError(codeErr), 0);
+      return () => {};
+    },
+    { isSupported: () => true }
+  );
+  ad.showFn = Object.assign((params) => () => {}, { isSupported: () => true });
+  ad.supported = true;
+  const out = await ad.showRewarded();
+  ok(out.status === 'failed' && out.reason === 'no_fill', `1003 → failed/no_fill 재시도 가능 (${out.status}/${out.reason})`);
+  ok(ad.limited === false, '1003 은 지면 제한이 아니다 (limited=false)');
+  ok(adErrorCode(codeErr) === 1003, 'adErrorCode 가 숫자 코드를 읽는다');
+}
+
+{
+  // 1005 (제한된 지면) hides every ad button and stops requesting
+  const ctl = new TossAdController({ gacha: 'g', revive: 'r', gold2x: 'x' });
+  let changes = 0;
+  ctl.onChange = () => changes++;
+  for (const id of ['g', 'r', 'x']) {
+    const slot = Object.values(ctl.slots).find((s) => s.adGroupId === id);
+    slot.loadFn = Object.assign(
+      (params) => {
+        setTimeout(() => params.onError({ code: 1005 }), 0);
+        return () => {};
+      },
+      { isSupported: () => true }
+    );
+    slot.showFn = Object.assign((params) => () => {}, { isSupported: () => true });
+    slot.supported = true;
+  }
+  ctl.supported = true;
+  ctl.initialized = true;
+  ctl.setHooks({}); // the real init() wires this hook on every slot
+  ctl.preload();
+  await tick();
+  ok(Object.values(ctl.slots).every((s) => s.limited === true), '1005 를 받은 지면은 limited 로 잠김');
+  ok(ctl.limited === true && ctl.available === false, '모든 지면이 제한되면 광고 UI 전부 숨김');
+  ok(ctl.canShow('revive') === false && ctl.canShow('gold2x') === false, '부활·골드 버튼도 숨김 판정');
+  ok(changes > 0, `제한 사실을 UI 에 알림 (${changes}회)`);
+  const blocked = await ctl.showRewarded('gold2x');
+  ok(blocked.status === 'unsupported' && blocked.reason === 'limited', '1005 이후에는 광고를 요청하지 않음');
 }
 
 console.log('\n============================');

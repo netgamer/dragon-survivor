@@ -142,7 +142,7 @@ python3 tools/palette-sheet.py         # 위 컷을 compare-8.png / compare-diam
 5. 영구 강화 구매와 전투 스탯 반영
 6. 알 뽑기 → 부화 → 새 드래곤 출격 교체 → 도감 반영
 7. 새로고침 후 localStorage 복원
-8. 앱인토스 리워드 광고 — 웹 폴백(버튼 숨김·오류 0), 광고를 닫기만 하면 무보상, 리워드 시 무료 알 1개(젬 차감 없음), 패배 시 부활 1회(HP 가득 + 무적 + 전장 재개), 부활을 건너뛰어도 보상 정산
+8. 앱인토스 리워드 광고 — 웹 폴백(버튼 숨김·오류 0), 광고를 닫기만 하면 무보상, 리워드 시 무료 알 1개(젬 차감 없음), 패배 시 부활 1회(HP 가득 + 무적 + 전장 재개), 부활을 건너뛰어도 보상 정산, 승리 결과 화면에서 골드 2배 1회(닫으면 그대로·받으면 2배·재사용 불가), 지면별 광고 그룹 ID 대조, 1003/1005 오류 처리
 9. **드래곤별 개별 강화·레벨** — A 강화 후 B로 바꾸면 B는 0, 다시 A로 오면 복원. 전투 스탯·아레나가 출격 드래곤의 강화만 반영. 홈/도감/강화 탭에 Lv·강화 +N 표시
 10. **구세이브 이관** — 공용 `perms`만 있던 세이브가 출격 드래곤에게 그대로 이관되고(다른 드래곤은 0), 재로드해도 중복 이관 없음. 새 드래곤은 Lv.1·강화 0
 11. **드래곤 개별 레벨** — 전투한 드래곤만 경험치를 얻어 레벨이 오르고 기본 스탯에 반영, 세이브에 유지
@@ -170,6 +170,8 @@ python3 tools/palette-sheet.py         # 위 컷을 compare-8.png / compare-diam
 | `shots/palette-sync/compare-diamond.png` | 다이아 — 흑요석 검정 카드 vs 3D(2026-12-04 색 통일) |
 | `shots/ad-gacha-free-pull.png` | 알 뽑기 — "광고 보고 무료 알 뽑기" (앱인토스) |
 | `shots/ad-defeat-revive.png` | 패배 화면 — "광고 보고 부활 (1회)" (앱인토스) |
+| `shots/ads-20261209/4-승리-골드2배광고.png` | 승리 화면 — "광고 보고 골드 2배" (앱인토스) |
+| `shots/ads-20261209/6-골드2배-받은뒤.png` | 골드 2배 수령 후 결과 화면 |
 
 ## 앱인토스(Apps in Toss) 미니앱
 
@@ -187,24 +189,33 @@ python3 tools/palette-sheet.py         # 위 컷을 compare-8.png / compare-diam
 
 `src/toss/ads.js`가 `loadFullScreenAd` / `showFullScreenAd`를 감싸고 있습니다.
 
-- 광고 그룹 ID는 한 곳에서 관리합니다: 개발 기본값은 테스트용 `ait-ad-test-rewarded-id`, 운영 빌드는 `.env.production`의 `VITE_AIT_REWARDED_AD_ID`를 자동으로 읽습니다 (현재 `ait.v2.live.9690959050234026` = `dragon-survivor-rewarded`).
+- **지면마다 광고 그룹을 따로** 씁니다. 콘솔은 그룹의 보상을 사용자에게 보여 주므로, 보상이 다른 지면이 한 그룹을 돌려 쓰면 안 됩니다. 운영 빌드는 `.env.production`을 자동으로 읽습니다.
+
+  | 지면 | env | 광고 그룹 ID |
+  | --- | --- | --- |
+  | 알 뽑기 무료 뽑기 (젬 100) | `VITE_AIT_GACHA_AD_ID` · `VITE_AIT_REWARDED_AD_ID` | `ait.v2.live.9690959050234026` |
+  | 패배 화면 부활 (부활 1) | `VITE_AIT_REVIVE_AD_ID` | `ait.v2.live.ff12305171484ad8` |
+  | 결과 화면 골드 2배 (골드 2배 1) | `VITE_AIT_GOLD2X_AD_ID` | `ait.v2.live.30d915af34a644ac` |
+
   ```bash
   # 운영 ID를 다른 값으로 바꿀 때만 환경변수로 덮어쓰기
-  VITE_AIT_REWARDED_AD_ID=<콘솔에서 발급한 보상형 광고 그룹 ID> npm run build:ait
+  VITE_AIT_REVIVE_AD_ID=<콘솔에서 발급한 광고 그룹 ID> npm run build:ait
   ```
-- `npm test`는 빌드에 실린 그룹 ID를 `.env.production`(또는 환경변수) 값과 대조합니다.
-- `load → show → 다음 load` 순서로 화면 진입 시 미리 로드합니다(알 뽑기 탭·전투 시작·결과 화면).
+- `npm test`는 빌드에 실린 세 그룹 ID를 `.env.production`(또는 환경변수) 값과 대조합니다.
+- `load → show → 다음 load` 순서로 화면 진입 시 미리 로드합니다(알 뽑기 탭·전투 시작·결과 화면). 광고 그룹이 다르면 각각 하나씩 미리 로드할 수 있습니다.
 - 광고가 뜨기 전에 사운드를 멈추고(`pauseForAd`), `dismissed`/`failedToShow` 뒤에 복구합니다.
 - 보상은 **`userEarnedReward` 이벤트에서만** 지급합니다. `dismissed`만으로는 지급하지 않습니다.
-- 노출 위치 2곳
+- 노출 위치 3곳
   1. **패배 화면 — 📺 광고 보고 부활 (1회)**: HP 가득 + 3초 무적으로 그 판을 이어갑니다. 한 판에 1회. 부활 대기 중에는 보상이 아직 정산되지 않고, 부활하지 않고 홈으로 가면 그때 지급됩니다.
-  2. **알 뽑기 — 📺 광고 보고 무료 알 뽑기**: 젬/골드 없이 1회 뽑기.
-- 토스 앱 밖(GitHub Pages 등)에서는 `isSupported()`가 false로 떨어져 **광고 버튼이 숨겨지고 오류가 나지 않습니다**.
+  2. **결과 화면 — 📺 광고 보고 골드 2배**: 보상이 정산된 결과 화면에서 그 판 골드를 한 번 더 받습니다. 한 판에 1회, 닫으면 그대로입니다.
+  3. **알 뽑기 — 📺 광고 보고 무료 알 뽑기**: 젬/골드 없이 1회 뽑기.
+- 토스 앱 밖(GitHub Pages·원스토어·구글플레이)에서는 `isSupported()`가 false로 떨어져 **광고 버튼이 숨겨지고 오류가 나지 않습니다**.
+- 오류 코드: `1003`(재고 없음)은 잠시 뒤 재시도, `1005`(제한된 지면 — 운영 자격 미달)는 그 지면의 광고 버튼을 숨기고 더 요청하지 않습니다.
 
 ### 콘솔 업로드 순서
 
 1. <https://console-apps-in-toss.toss.im> 에서 앱을 만들고 **앱 이름을 `dragon-survivor`로 등록**합니다(다르면 `.ait` 업로드가 거부됩니다).
-2. 인앱 광고 → 보상형 광고 그룹을 만들고 발급된 ID를 위 `VITE_AIT_REWARDED_AD_ID`로 넣어 다시 빌드합니다.
+2. 인앱 광고 → 보상형 광고 그룹을 지면마다 만들고(이름에 지면을 적기: `dragon-survivor-revive`), 발급된 ID를 위 env 세 개에 넣어 다시 빌드합니다. 그룹 ID는 구글 반영(최대 2시간) 뒤 콘솔 상세에서 확인합니다.
 3. `npm run build` → `dragon-survivor.ait` 생성.
 4. 콘솔에서 `.ait` 업로드 → QR/샌드박스로 토스 앱 테스트 → 출시 요청.
 5. (선택) CLI 업로드: `npx ait token add` 로 API 키를 넣은 뒤 `npm run deploy:ait`.

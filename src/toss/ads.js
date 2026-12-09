@@ -3,28 +3,59 @@
  *
  * `loadFullScreenAd` / `showFullScreenAd` from `@apps-in-toss/web-framework`
  * only work inside the Toss app WebView. On a plain browser (the GitHub Pages
- * build) the bridge is absent, so `isSupported()` throws / returns false; every
- * call here is therefore guarded and simply reports "unavailable" instead of
- * throwing, which keeps the regular web build clean.
+ * build / 원스토어 · 구글플레이 WebView) the bridge is absent, so `isSupported()`
+ * throws / returns false; every call here is therefore guarded and simply
+ * reports "unavailable" instead of throwing, which keeps the other builds clean.
  *
  * Flow required by the Apps in Toss game release checklist:
  *   load -> show -> next load, audio paused for the whole ad, and a reward is
  *   granted ONLY on the `userEarnedReward` event.
  *
- * Console setup: create a rewarded ad group in Apps in Toss Console and pass its
- * id as VITE_AIT_REWARDED_AD_ID at build time. Until then the test id below is
- * used (it serves test ads only).
+ * One ad group per rewarded placement (the console prints the reward the player
+ * is promised, so a group must not be shared by placements with different
+ * rewards):
+ *   gacha   — 광고 보고 무료 뽑기 1회      (보상: 젬 100)
+ *   revive  — 패배 화면에서 광고 보고 부활 (보상: 부활 1회)
+ *   gold2x  — 결과 화면에서 광고 보고 골드 2배 (보상: 골드 2배)
+ *
+ * Console setup: create each rewarded group and pass its id at build time as
+ * VITE_AIT_GACHA_AD_ID / VITE_AIT_REVIVE_AD_ID / VITE_AIT_GOLD2X_AD_ID. Until
+ * then the test id below is used (it serves test ads only).
+ *
+ * Error policy (Apps in Toss docs):
+ *   1003 — 광고 재고 없음: temporary, retry later, keep the UI as is.
+ *   1005 — 광고 제한 지면(운영 자격 미달): hide every ad button, stop asking.
  */
 
 const TEST_REWARDED_AD_ID = 'ait-ad-test-rewarded-id';
 const LOAD_TIMEOUT_MS = 4000;
 /** Safety net: a reward event without a following `dismissed` still resolves. */
 const REWARD_CLOSE_TIMEOUT_MS = 30000;
+/** 1005: the app is not allowed to serve ads on this placement right now. */
+export const AD_ERROR_LIMITED_PLACEMENT = 1005;
+/** 1003: no ad inventory for now — retry later. */
+export const AD_ERROR_NO_FILL = 1003;
 
 const env = (import.meta && import.meta.env) || {};
+const envId = (key) => String(env[key] || '').trim();
 
-/** Ad group id — swap the test id for the console id via env, nothing else. */
-export const REWARDED_AD_GROUP_ID = String(env.VITE_AIT_REWARDED_AD_ID || '').trim() || TEST_REWARDED_AD_ID;
+/** Free gacha draw (the original group, kept as the default placement). */
+export const REWARDED_AD_GROUP_ID = envId('VITE_AIT_GACHA_AD_ID') || envId('VITE_AIT_REWARDED_AD_ID') || TEST_REWARDED_AD_ID;
+
+/** Placement → ad group id. Each console group promises its own reward. */
+export const AD_GROUP_IDS = {
+  gacha: REWARDED_AD_GROUP_ID,
+  revive: envId('VITE_AIT_REVIVE_AD_ID') || TEST_REWARDED_AD_ID,
+  gold2x: envId('VITE_AIT_GOLD2X_AD_ID') || TEST_REWARDED_AD_ID,
+};
+
+/** Pull the numeric error code the bridge reports, whatever its shape. */
+export function adErrorCode(error) {
+  if (!error || typeof error !== 'object') return null;
+  const raw = error.code ?? error.errorCode ?? error.data?.code ?? error.error?.code ?? error.cause?.code;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
 
 /** `isSupported()` reads a host-injected constant and throws on a plain page. */
 function safeSupported(fn) {
@@ -44,18 +75,21 @@ function inTossWebView() {
   }
 }
 
+/** One ad group: preload → show → preload, reward only on `userEarnedReward`. */
 export class TossRewardedAds {
-  constructor(adGroupId = REWARDED_AD_GROUP_ID) {
+  constructor(adGroupId = REWARDED_AD_GROUP_ID, placement = 'gacha') {
     this.adGroupId = adGroupId;
+    this.placement = placement;
     this.sdk = null;
     this.loadFn = null;
     this.showFn = null;
     this.supported = false;
+    this.limited = false;
     this.loaded = false;
     this.loading = false;
     this.showing = false;
     this.lastError = null;
-    this.hooks = { onStart: null, onEnd: null };
+    this.hooks = { onStart: null, onEnd: null, onLimited: null };
     this._inAd = false;
     this._initPromise = null;
     this._cleanupLoad = null;
@@ -68,7 +102,11 @@ export class TossRewardedAds {
    * closes — that is where game audio is muted and restored.
    */
   init(hooks = {}) {
-    this.hooks = { onStart: hooks.onStart || null, onEnd: hooks.onEnd || null };
+    this.hooks = {
+      onStart: hooks.onStart || null,
+      onEnd: hooks.onEnd || null,
+      onLimited: hooks.onLimited || null,
+    };
     if (this._initPromise) return this._initPromise;
     this._initPromise = (async () => {
       // Outside the Toss app there is no bridge: skip the SDK download entirely
@@ -96,9 +134,23 @@ export class TossRewardedAds {
     return this._initPromise || this.init();
   }
 
+  /** Mark this placement as blocked by ad policy (error 1005). */
+  block(reason = 'limited') {
+    if (this.limited) return;
+    this.limited = true;
+    this.loaded = false;
+    this.loading = false;
+    this._dropLoadListener();
+    try {
+      this.hooks.onLimited?.(reason);
+    } catch (_) {
+      /* hook must never break the ad flow */
+    }
+  }
+
   /** Preload an ad so the next `show` can appear without a delay. */
   preload() {
-    if (!this.supported || this.loading || this.loaded) return;
+    if (!this.supported || this.limited || this.loading || this.loaded) return;
     this.loading = true;
     try {
       this._dropLoadListener();
@@ -115,6 +167,7 @@ export class TossRewardedAds {
             this.lastError = error;
             this.loading = false;
             this.loaded = false;
+            if (adErrorCode(error) === AD_ERROR_LIMITED_PLACEMENT) this.block('load_1005');
             this._flushLoadWaiters(false);
           },
         }) || null;
@@ -122,6 +175,7 @@ export class TossRewardedAds {
       this.lastError = error;
       this.loading = false;
       this.loaded = false;
+      if (adErrorCode(error) === AD_ERROR_LIMITED_PLACEMENT) this.block('load_1005');
       this._flushLoadWaiters(false);
     }
   }
@@ -135,13 +189,16 @@ export class TossRewardedAds {
       if (!this._initPromise) await this.init();
       if (!this.supported) return { status: 'unsupported' };
     }
+    if (this.limited) return { status: 'unsupported', reason: 'limited' };
     if (this.showing) return { status: 'failed', reason: 'busy' };
 
     if (!this.loaded) {
       this.preload();
       await this._waitForLoad(LOAD_TIMEOUT_MS);
     }
-    if (!this.loaded) return { status: 'failed', reason: 'not_loaded' };
+    if (!this.loaded) {
+      return { status: 'failed', reason: adErrorCode(this.lastError) === AD_ERROR_NO_FILL ? 'no_fill' : 'not_loaded' };
+    }
 
     this.showing = true;
     return new Promise((resolve) => {
@@ -195,11 +252,13 @@ export class TossRewardedAds {
             },
             onError: (error) => {
               this.lastError = error;
+              if (adErrorCode(error) === AD_ERROR_LIMITED_PLACEMENT) this.block('show_1005');
               ended('failed', 'error');
             },
           }) || null;
       } catch (error) {
         this.lastError = error;
+        if (adErrorCode(error) === AD_ERROR_LIMITED_PLACEMENT) this.block('show_1005');
         ended('failed', 'error');
       }
     });
@@ -256,5 +315,124 @@ export class TossRewardedAds {
   }
 }
 
-export const ads = new TossRewardedAds();
+/**
+ * The game's ad surface: one slot per placement, one shared support probe, and
+ * a single `onChange` hook so the UI can hide every ad button at once.
+ */
+export class TossAdController {
+  constructor(groupIds = AD_GROUP_IDS) {
+    this.groupIds = { ...groupIds };
+    this.slots = {};
+    for (const [placement, id] of Object.entries(this.groupIds)) {
+      this.slots[placement] = new TossRewardedAds(id, placement);
+    }
+    this.supported = false;
+    this.initialized = false;
+    this.onChange = null;
+    this._initPromise = null;
+  }
+
+  /** Ad group id of a placement (`gacha` by default, for older call sites). */
+  get adGroupId() {
+    return this.groupIds.gacha;
+  }
+
+  /** True when no placement can serve ads (all reported 1005). */
+  get limited() {
+    const slots = Object.values(this.slots);
+    return slots.length > 0 && slots.every((s) => s.limited);
+  }
+
+  /** True when at least one placement can still serve ads. */
+  get available() {
+    return this.supported && Object.values(this.slots).some((s) => !s.limited);
+  }
+
+  canShow(placement) {
+    const slot = this.slots[placement];
+    return !!(slot && this.supported && !slot.limited);
+  }
+
+  init(hooks = {}) {
+    if (this._initPromise) return this._initPromise;
+    this._initPromise = (async () => {
+      if (!inTossWebView()) {
+        this.supported = false;
+        this.initialized = true;
+        this._changed();
+        return false;
+      }
+      // Probe once with the gacha slot, then hand the result to the rest.
+      const probe = this.slots.gacha || Object.values(this.slots)[0];
+      if (!probe) {
+        this.supported = false;
+        this._changed();
+        return false;
+      }
+      const sdkHooks = {
+        onStart: hooks.onStart,
+        onEnd: hooks.onEnd,
+        onLimited: () => this._changed(),
+      };
+      const ok = await probe.init(sdkHooks);
+      this.supported = !!ok;
+      for (const slot of Object.values(this.slots)) {
+        if (slot === probe) continue;
+        slot.sdk = probe.sdk;
+        slot.loadFn = probe.loadFn;
+        slot.showFn = probe.showFn;
+        slot.supported = this.supported;
+        slot.hooks = sdkHooks;
+        if (this.supported) slot.preload();
+      }
+      this.initialized = true;
+      this._changed();
+      return this.supported;
+    })();
+    return this._initPromise;
+  }
+
+  /** Keep the audio hooks on every slot (they are shared). */
+  setHooks(hooks = {}) {
+    for (const slot of Object.values(this.slots)) {
+      slot.hooks = {
+        ...slot.hooks,
+        onStart: hooks.onStart || slot.hooks.onStart,
+        onEnd: hooks.onEnd || slot.hooks.onEnd,
+        onLimited: () => this._changed(),
+      };
+    }
+  }
+
+  /** Preload one placement, or every placement when none is named. */
+  preload(placement) {
+    if (placement) {
+      this.slots[placement]?.preload();
+      return;
+    }
+    for (const slot of Object.values(this.slots)) slot.preload();
+  }
+
+  /** Show the rewarded ad of a placement. Never throws. */
+  async showRewarded(placement = 'gacha') {
+    const slot = this.slots[placement];
+    if (!slot) return { status: 'unsupported', reason: 'unknown_placement' };
+    if (!this.initialized) await this.init();
+    if (!this.supported) return { status: 'unsupported' };
+    if (slot.limited) return { status: 'unsupported', reason: 'limited' };
+    const out = await slot.showRewarded();
+    if (slot.limited) this._changed();
+    return out;
+  }
+
+  _changed() {
+    try {
+      this.onChange?.();
+    } catch (_) {
+      /* UI hook must never break the ad flow */
+    }
+  }
+}
+
+export const ads = new TossAdController();
 export default ads;

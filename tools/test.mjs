@@ -6,21 +6,23 @@ import { startServer } from './server.mjs';
  * Ad group ID the current dist/ was built with: an explicit env var wins, then
  * `.env.production` (which `vite build` loads on its own), else the test ID.
  */
-function expectedRewardedAdId() {
-  const fromEnv = String(process.env.VITE_AIT_REWARDED_AD_ID || '').trim();
+function expectedAdId(key, fallback = 'ait-ad-test-rewarded-id') {
+  const fromEnv = String(process.env[key] || '').trim();
   if (fromEnv) return fromEnv;
   for (const file of ['.env.production', '.env.local', '.env']) {
     try {
       const text = fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-      const hit = text.match(/^\s*VITE_AIT_REWARDED_AD_ID\s*=\s*(.+?)\s*$/m);
+      const hit = text.match(new RegExp(`^\\s*${key}\\s*=\\s*(.+?)\\s*$`, 'm'));
       if (hit) return hit[1].replace(/^['"]|['"]$/g, '');
     } catch (_) {
       /* file may not exist */
     }
   }
-  return 'ait-ad-test-rewarded-id';
+  return fallback;
 }
-const EXPECTED_AD_ID = expectedRewardedAdId();
+const EXPECTED_AD_ID = expectedAdId('VITE_AIT_GACHA_AD_ID', expectedAdId('VITE_AIT_REWARDED_AD_ID'));
+const EXPECTED_REVIVE_AD_ID = expectedAdId('VITE_AIT_REVIVE_AD_ID');
+const EXPECTED_GOLD_AD_ID = expectedAdId('VITE_AIT_GOLD2X_AD_ID');
 
 /**
  * End-to-end suite for the built game (dist/).
@@ -567,7 +569,7 @@ await phase(
 );
 
 /* ------------------------------------------------- 10. toss rewarded ads -- */
-await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · 부활 · 무료 뽑기)', MOBILE, async ({ page, errors, goto }) => {
+await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · 부활 · 무료 뽑기 · 골드 2배)', MOBILE, async ({ page, errors, goto }) => {
   await goto();
 
   // 1. plain web: no Toss bridge -> ads unavailable, buttons hidden, no errors
@@ -575,7 +577,10 @@ await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · �
   ok(boot.supported === false, `웹 빌드에서 광고 미지원 판정 (supported=${boot.supported})`);
   ok(boot.freePullVisible === false, '웹 빌드에서 무료 뽑기 광고 버튼 숨김');
   ok(boot.reviveVisible === false, '웹 빌드에서 부활 광고 버튼 숨김');
-  ok(boot.groupId === EXPECTED_AD_ID, `빌드에 실린 광고 그룹 ID (${boot.groupId} == ${EXPECTED_AD_ID})`);
+  ok(boot.groupId === EXPECTED_AD_ID, `빌드에 실린 알 뽑기 광고 그룹 ID (${boot.groupId} == ${EXPECTED_AD_ID})`);
+  ok(boot.groups.revive === EXPECTED_REVIVE_AD_ID, `부활 지면 광고 그룹 ID (${boot.groups.revive} == ${EXPECTED_REVIVE_AD_ID})`);
+  ok(boot.groups.gold2x === EXPECTED_GOLD_AD_ID, `골드 2배 지면 광고 그룹 ID (${boot.groups.gold2x} == ${EXPECTED_GOLD_AD_ID})`);
+  ok(boot.goldVisible === false, '웹 빌드에서 골드 2배 광고 버튼 숨김');
 
   await page.evaluate(() => window.__dragonSurvivor.setTab('gacha'));
   await page.waitForTimeout(400);
@@ -688,6 +693,68 @@ await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · �
   }));
   ok(settled.gold > pendingGold, `부활을 건사뛰고 홈으로 가도 보상은 지급 (${pendingGold} → ${settled.gold})`);
   ok(settled.battleOpen === false && settled.tab === 'home', '홈 복귀');
+
+  // 5. victory screen: watch an ad to take this run's gold a second time (once)
+  await page.evaluate(() => {
+    const app = window.__dragonSurvivor;
+    app.ads.supported = true;
+    app.ads.showRewarded = async () => ({ status: 'dismissed' });
+  });
+  await startBattle(page);
+  await page.evaluate(() => window.__dragonSurvivor.dev.finish(true));
+  await page.waitForFunction(() => document.querySelector('#result').classList.contains('open'), null, {
+    timeout: 15000,
+  });
+  const winOffer = await page.evaluate(() => ({
+    ads: window.__dragonSurvivor.state().ads,
+    goldText: document.querySelector('#resGold').textContent,
+    goldLabel: document.querySelector('#goldAdBtn .btn-label').textContent,
+    gold: window.__dragonSurvivor.state().gold,
+  }));
+  const rewardGold = Number(String(winOffer.goldText).replace(/[^\d]/g, ''));
+  ok(winOffer.ads.goldVisible === true, '승리 결과 화면에 골드 2배 광고 버튼 노출');
+  ok(
+    winOffer.goldLabel.includes(`${rewardGold}`),
+    `버튼이 두 배 받을 골드양을 알려 줌 ("${winOffer.goldLabel}" vs +${rewardGold})`
+  );
+
+  await page.click('#goldAdBtn');
+  await page.waitForTimeout(500);
+  const dismissed = await page.evaluate(() => ({
+    ads: window.__dragonSurvivor.state().ads,
+    gold: window.__dragonSurvivor.state().gold,
+    goldText: document.querySelector('#resGold').textContent,
+  }));
+  ok(dismissed.gold === winOffer.gold, `광고를 닫기만 하면 골드 그대로 (${winOffer.gold} → ${dismissed.gold})`);
+  ok(dismissed.goldText === winOffer.goldText, `표시도 그대로 (${dismissed.goldText})`);
+  ok(dismissed.ads.goldVisible === true, '닫았으면 다시 시도할 수 있다');
+
+  await page.evaluate(() => {
+    window.__dragonSurvivor.ads.showRewarded = async () => ({ status: 'rewarded' });
+  });
+  await page.click('#goldAdBtn');
+  await page.waitForFunction(
+    (prev) => document.querySelector('#resGold').textContent !== prev,
+    winOffer.goldText,
+    { timeout: 15000 }
+  );
+  const doubled = await page.evaluate(() => ({
+    ads: window.__dragonSurvivor.state().ads,
+    gold: window.__dragonSurvivor.state().gold,
+    goldText: document.querySelector('#resGold').textContent,
+    note: document.querySelector('#resNote').textContent,
+  }));
+  ok(
+    doubled.gold === winOffer.gold + rewardGold,
+    `리워드 획득 시 골드를 한 번 더 지급 (${winOffer.gold} + ${rewardGold} = ${doubled.gold})`
+  );
+  ok(
+    doubled.goldText === `+${rewardGold * 2}`,
+    `결과 화면 표시가 2배 (${doubled.goldText})`
+  );
+  ok(doubled.ads.goldVisible === false, '골드 2배 버튼은 받은 뒤 사라진다');
+  const twice = await page.evaluate(() => window.__dragonSurvivor.dev.goldNow());
+  ok(twice === false, '한 판에 골드 2배는 1회');
 
   ok(errors.length === 0, `오류 0 (${errors.slice(0, 2).join(' | ') || 'none'})`);
 });
