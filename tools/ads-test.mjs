@@ -1,4 +1,4 @@
-import { TossRewardedAds, TossAdController, REWARDED_AD_GROUP_ID, AD_GROUP_IDS, adErrorCode } from '../src/toss/ads.js';
+import { TossRewardedAds, TossAdController, REWARDED_AD_GROUP_ID, AD_GROUP_IDS, AD_LOAD_TIMEOUT_MS, adErrorCode } from '../src/toss/ads.js';
 
 /**
  * Unit checks for the Apps in Toss rewarded-ad wrapper.
@@ -19,6 +19,7 @@ const tick = () => new Promise((r) => setTimeout(r, 10));
 /* --------------------------------------------- 1. plain browser / no bridge -- */
 
 ok(REWARDED_AD_GROUP_ID === 'ait-ad-test-rewarded-id', `기본 광고 그룹 ID는 테스트 ID (${REWARDED_AD_GROUP_ID})`);
+ok(AD_LOAD_TIMEOUT_MS === 20000, `광고 로드 대기 20초 (앱인토스 애드몹 5~20초 기준, ${AD_LOAD_TIMEOUT_MS}ms)`);
 
 const plain = new TossRewardedAds();
 const supportedInNode = await plain.init({});
@@ -207,6 +208,97 @@ async function runCase(name, events, expected, { loadOk = true, showThrows = fal
   ok(changes > 0, `제한 사실을 UI 에 알림 (${changes}회)`);
   const blocked = await ctl.showRewarded('gold2x');
   ok(blocked.status === 'unsupported' && blocked.reason === 'limited', '1005 이후에는 광고를 요청하지 않음');
+}
+
+/* -------------------------------- 4. load wait: 20초 · 실패 후 재요청 · 사유 -- */
+
+function adWithLoad(loadFn, { loadTimeoutMs = 200 } = {}) {
+  const ad = new TossRewardedAds('test-ad-group', 'gacha', { loadTimeoutMs });
+  ad.loadFn = Object.assign(loadFn, { isSupported: () => true });
+  ad.showFn = Object.assign(
+    (params) => {
+      setTimeout(() => {
+        for (const ev of [{ type: 'show' }, { type: 'userEarnedReward' }, { type: 'dismissed' }]) params.onEvent(ev);
+      }, 0);
+      return () => {};
+    },
+    { isSupported: () => true }
+  );
+  ad.supported = true;
+  return ad;
+}
+
+{
+  // the old 4s cut-off failed every slow fill; a failed preload must be retried
+  const ad = new TossRewardedAds('test-ad-group');
+  ok(ad.loadTimeoutMs === 20000, `인스턴스 기본 대기시간 20초 (${ad.loadTimeoutMs}ms)`);
+
+  let loads = 0;
+  const retried = adWithLoad((params) => {
+    loads++;
+    setTimeout(() => {
+      if (loads === 1) params.onError(Object.assign(new Error('no fill'), { code: 1003 }));
+      else params.onEvent({ type: 'loaded' });
+    }, 0);
+    return () => {};
+  });
+  retried.preload();
+  await tick();
+  const loadsAfterFail = loads;
+  ok(retried.loaded === false && retried.loading === false, '1003 으로 실패한 선로딩은 로드 상태를 비운다');
+  const out = await retried.showRewarded();
+  ok(loads > loadsAfterFail, `선로딩이 실패했어도 버튼 클릭이 새 로드를 건다 (${loadsAfterFail} → ${loads}회)`);
+  ok(out.status === 'rewarded', `재요청이 성공하면 광고가 뜬다 (${out.status})`);
+}
+
+{
+  // a load that never answers resolves with reason 'timeout', not a silent failure
+  const ad = adWithLoad(() => () => {}, { loadTimeoutMs: 60 });
+  const started = Date.now();
+  const out = await ad.showRewarded();
+  const waited = Date.now() - started;
+  ok(out.status === 'failed' && out.reason === 'timeout', `응답 없는 로드는 timeout 으로 실패 (${out.status}/${out.reason})`);
+  ok(waited >= 55, `설정한 대기시간만큼 기다린다 (${waited}ms)`);
+  ok(ad.limited === false && ad.showing === false, 'timeout 은 지면 제한도, 표시 중 상태도 아니다');
+}
+
+{
+  // 1003 keeps its own reason so the UI can say (1003) instead of (timeout)
+  const ad = adWithLoad((params) => {
+    setTimeout(() => params.onError(Object.assign(new Error('no fill'), { code: 1003 })), 0);
+    return () => {};
+  });
+  const out = await ad.showRewarded();
+  ok(out.status === 'failed' && out.reason === 'no_fill' && out.code === 1003,
+    `1003 → failed/no_fill + 코드 전달 (${out.status}/${out.reason}/${out.code})`);
+}
+
+{
+  // a request stuck well past the timeout is replaced instead of waited on forever
+  let loads = 0;
+  const ad = adWithLoad((params) => {
+    loads++;
+    setTimeout(() => params.onEvent({ type: 'loaded' }), 0);
+    return () => {};
+  });
+  ad.loading = true;
+  ad._loadStartedAt = Date.now() - 60000;
+  const out = await ad.showRewarded();
+  ok(loads >= 1 && out.status === 'rewarded', `멈춘 로드 요청은 버리고 새로 건다 (load ${loads}회 · ${out.status})`);
+}
+
+{
+  // the controller keeps the last failure (placement + reason) for the debug state
+  const ctl = new TossAdController({ gacha: 'g', revive: 'r', gold2x: 'x' }, { loadTimeoutMs: 30 });
+  const slot = ctl.slots.revive;
+  slot.loadFn = Object.assign(() => () => {}, { isSupported: () => true });
+  slot.showFn = Object.assign(() => () => {}, { isSupported: () => true });
+  slot.supported = true;
+  ctl.supported = true;
+  ctl.initialized = true;
+  const out = await ctl.showRewarded('revive');
+  ok(out.status === 'failed' && out.reason === 'timeout', `컨트롤러 경유 timeout (${out.status}/${out.reason})`);
+  ok(ctl.lastOutcome?.placement === 'revive' && ctl.lastOutcome?.reason === 'timeout', '마지막 실패 지면·사유를 상태로 남긴다');
 }
 
 console.log('\n============================');

@@ -187,7 +187,7 @@ python3 tools/palette-sheet.py         # 위 컷을 compare-8.png / compare-diam
 
 ### 인앱 광고 (인앱 광고 2.0 ver2)
 
-`src/toss/ads.js`가 `loadFullScreenAd` / `showFullScreenAd`를 감싸고 있습니다.
+`src/toss/ads.js`가 `loadFullScreenAd` / `showFullScreenAd`를 감싸고 있습니다. SDK는 `@apps-in-toss/web-framework` **3.12.2**입니다(3.12.1·3.12.2는 CLI 패치뿐이라 광고 API는 3.12.0과 같습니다).
 
 - **지면마다 광고 그룹을 따로** 씁니다. 콘솔은 그룹의 보상을 사용자에게 보여 주므로, 보상이 다른 지면이 한 그룹을 돌려 쓰면 안 됩니다. 운영 빌드는 `.env.production`을 자동으로 읽습니다.
 
@@ -203,6 +203,8 @@ python3 tools/palette-sheet.py         # 위 컷을 compare-8.png / compare-diam
   ```
 - `npm test`는 빌드에 실린 세 그룹 ID를 `.env.production`(또는 환경변수) 값과 대조합니다.
 - `load → show → 다음 load` 순서로 화면 진입 시 미리 로드합니다(알 뽑기 탭·전투 시작·결과 화면). 광고 그룹이 다르면 각각 하나씩 미리 로드할 수 있습니다.
+- 광고 로드 대기는 **20초**입니다. 앱인토스 애드몹은 보통 5~20초(최대 60초)가 걸려서, 예전 4초 기준은 늦게 채워진 광고를 실패로 떨어뜨렸습니다. 기다리는 동안 버튼은 `⏳ 광고 불러오는 중...`으로 바뀌고 눌리지 않으며, 끝나면(성공·실패·취소) 원래 문구로 돌아옵니다.
+- 선로딩이 `1003` 등으로 실패한 상태에서 버튼을 누르면 **새 로드 요청을 걸고** 다시 20초를 기다립니다(죽은 요청을 붙잡지 않음). 실패 안내에는 짧은 사유가 붙고(`(timeout)` · `(1003)` · `(1005)`), 콘솔에는 `[ads] <지면> 광고 로드 실패 (<사유>)`가 남습니다.
 - 광고가 뜨기 전에 사운드를 멈추고(`pauseForAd`), `dismissed`/`failedToShow` 뒤에 복구합니다.
 - 보상은 **`userEarnedReward` 이벤트에서만** 지급합니다. `dismissed`만으로는 지급하지 않습니다.
 - 노출 위치 3곳

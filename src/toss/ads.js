@@ -28,7 +28,14 @@
  */
 
 const TEST_REWARDED_AD_ID = 'ait-ad-test-rewarded-id';
-const LOAD_TIMEOUT_MS = 4000;
+/**
+ * Google AdMob through the Apps in Toss hybrid mediation usually needs 5–20s
+ * (up to 60s) to fill a rewarded slot. A shorter wait turns a slow-but-live ad
+ * into a hard `not_loaded` failure, which is exactly what players saw when the
+ * button answered "광고를 불러오지 못했어요" after 4 seconds.
+ */
+const LOAD_TIMEOUT_MS = 20000;
+export const AD_LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;
 /** Safety net: a reward event without a following `dismissed` still resolves. */
 const REWARD_CLOSE_TIMEOUT_MS = 30000;
 /** 1005: the app is not allowed to serve ads on this placement right now. */
@@ -77,9 +84,11 @@ function inTossWebView() {
 
 /** One ad group: preload → show → preload, reward only on `userEarnedReward`. */
 export class TossRewardedAds {
-  constructor(adGroupId = REWARDED_AD_GROUP_ID, placement = 'gacha') {
+  constructor(adGroupId = REWARDED_AD_GROUP_ID, placement = 'gacha', options = {}) {
     this.adGroupId = adGroupId;
     this.placement = placement;
+    const asked = Number(options.loadTimeoutMs);
+    this.loadTimeoutMs = Number.isFinite(asked) && asked > 0 ? asked : LOAD_TIMEOUT_MS;
     this.sdk = null;
     this.loadFn = null;
     this.showFn = null;
@@ -89,10 +98,13 @@ export class TossRewardedAds {
     this.loading = false;
     this.showing = false;
     this.lastError = null;
+    /** Error of the most recent `loadFullScreenAd` attempt only (reset per load). */
+    this.lastLoadError = null;
     this.hooks = { onStart: null, onEnd: null, onLimited: null };
     this._inAd = false;
     this._initPromise = null;
     this._cleanupLoad = null;
+    this._loadStartedAt = 0;
     this._loadWaiters = [];
   }
 
@@ -148,10 +160,20 @@ export class TossRewardedAds {
     }
   }
 
-  /** Preload an ad so the next `show` can appear without a delay. */
+  /**
+   * Preload an ad so the next `show` can appear without a delay.
+   *
+   * A failed preload (1003 no-fill, a bridge error) clears `loading`, so the
+   * next click starts a fresh request instead of waiting on a dead one. An
+   * attempt that has been in flight past the timeout is treated as dead too.
+   */
   preload() {
-    if (!this.supported || this.limited || this.loading || this.loaded) return;
+    if (!this.supported || this.limited || this.loaded) return;
+    const stale = this.loading && Date.now() - this._loadStartedAt > this.loadTimeoutMs;
+    if (this.loading && !stale) return;
     this.loading = true;
+    this._loadStartedAt = Date.now();
+    this.lastLoadError = null;
     try {
       this._dropLoadListener();
       this._cleanupLoad =
@@ -165,6 +187,7 @@ export class TossRewardedAds {
           },
           onError: (error) => {
             this.lastError = error;
+            this.lastLoadError = error;
             this.loading = false;
             this.loaded = false;
             if (adErrorCode(error) === AD_ERROR_LIMITED_PLACEMENT) this.block('load_1005');
@@ -173,11 +196,21 @@ export class TossRewardedAds {
         }) || null;
     } catch (error) {
       this.lastError = error;
+      this.lastLoadError = error;
       this.loading = false;
       this.loaded = false;
       if (adErrorCode(error) === AD_ERROR_LIMITED_PLACEMENT) this.block('load_1005');
       this._flushLoadWaiters(false);
     }
+  }
+
+  /** Why the last load did not finish, in a short form the UI can print. */
+  loadFailureReason() {
+    const code = adErrorCode(this.lastLoadError);
+    if (code === AD_ERROR_NO_FILL) return 'no_fill';
+    if (code === AD_ERROR_LIMITED_PLACEMENT) return 'limited';
+    if (code != null) return `code_${code}`;
+    return this.lastLoadError ? 'load_error' : 'timeout';
   }
 
   /** Show a rewarded ad. Resolves with one of:
@@ -193,11 +226,21 @@ export class TossRewardedAds {
     if (this.showing) return { status: 'failed', reason: 'busy' };
 
     if (!this.loaded) {
+      // Kick a fresh request unless one is genuinely in flight: a preload that
+      // already failed (1003 등) must not make this click fail immediately.
       this.preload();
-      await this._waitForLoad(LOAD_TIMEOUT_MS);
+      await this._waitForLoad(this.loadTimeoutMs);
     }
     if (!this.loaded) {
-      return { status: 'failed', reason: adErrorCode(this.lastError) === AD_ERROR_NO_FILL ? 'no_fill' : 'not_loaded' };
+      const code = adErrorCode(this.lastLoadError);
+      const out = { status: 'failed', reason: this.loadFailureReason() };
+      if (code != null) out.code = code;
+      try {
+        console.warn(`[ads] ${this.placement} 광고 로드 실패 (${out.reason})`);
+      } catch (_) {
+        /* no console in some webviews */
+      }
+      return out;
     }
 
     this.showing = true;
@@ -320,11 +363,13 @@ export class TossRewardedAds {
  * a single `onChange` hook so the UI can hide every ad button at once.
  */
 export class TossAdController {
-  constructor(groupIds = AD_GROUP_IDS) {
+  constructor(groupIds = AD_GROUP_IDS, options = {}) {
     this.groupIds = { ...groupIds };
     this.slots = {};
+    /** Last `showRewarded` result, with its placement — handy for debugging. */
+    this.lastOutcome = null;
     for (const [placement, id] of Object.entries(this.groupIds)) {
-      this.slots[placement] = new TossRewardedAds(id, placement);
+      this.slots[placement] = new TossRewardedAds(id, placement, options);
     }
     this.supported = false;
     this.initialized = false;
@@ -421,6 +466,7 @@ export class TossAdController {
     if (!this.supported) return { status: 'unsupported' };
     if (slot.limited) return { status: 'unsupported', reason: 'limited' };
     const out = await slot.showRewarded();
+    this.lastOutcome = { placement, ...out };
     if (slot.limited) this._changed();
     return out;
   }

@@ -618,6 +618,54 @@ await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · �
   await page.evaluate(() => window.__dragonSurvivor.closeHatch());
   await page.waitForTimeout(200);
 
+  // 2b. while the ad loads the button says so, ignores a second tap, then restores
+  const loading = await page.evaluate(async () => {
+    const app = window.__dragonSurvivor;
+    app.ads.supported = true;
+    const btn = document.querySelector('#adPull1');
+    btn.hidden = false;
+    const original = { label: btn.querySelector('.btn-label').textContent, sub: btn.querySelector('.btn-sub').textContent };
+    let calls = 0;
+    let release;
+    app.ads.showRewarded = () => {
+      calls++;
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    };
+    const pending = app.dev.adPull();
+    await app.dev.adPull(); // second tap while loading must be ignored
+    await new Promise((r) => setTimeout(r, 80));
+    const during = {
+      label: btn.querySelector('.btn-label').textContent,
+      sub: btn.querySelector('.btn-sub').textContent,
+      disabled: btn.disabled,
+      busy: btn.getAttribute('aria-busy'),
+      calls,
+    };
+    release({ status: 'dismissed' });
+    await pending;
+    await new Promise((r) => setTimeout(r, 80));
+    const after = {
+      label: btn.querySelector('.btn-label').textContent,
+      sub: btn.querySelector('.btn-sub').textContent,
+      disabled: btn.disabled,
+      busy: btn.getAttribute('aria-busy'),
+    };
+    return { original, during, after };
+  });
+  ok(/광고 불러오는 중/.test(loading.during.label), `로딩 중 버튼 문구 ("${loading.during.label}")`);
+  ok(loading.during.disabled === true && loading.during.busy === 'true', '로딩 중에는 버튼이 눌리지 않는다');
+  ok(loading.during.calls === 1, `로딩 중 두 번째 탭은 새 요청을 만들지 않는다 (${loading.during.calls}회)`);
+  ok(
+    loading.after.label === loading.original.label && loading.after.sub === loading.original.sub,
+    `끝나면 원래 문구로 돌아온다 ("${loading.after.label}")`
+  );
+  ok(loading.after.disabled === false && loading.after.busy === null, '끝나면 다시 누를 수 있다');
+  await page.evaluate(() => {
+    window.__dragonSurvivor.ads.showRewarded = async () => ({ status: 'dismissed' });
+  });
+
   // 3. defeat screen offers one revive per run and resumes the battle
   await page.evaluate(() => {
     const app = window.__dragonSurvivor;
@@ -717,6 +765,33 @@ await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · �
     winOffer.goldLabel.includes(`${rewardGold}`),
     `버튼이 두 배 받을 골드양을 알려 줌 ("${winOffer.goldLabel}" vs +${rewardGold})`
   );
+
+  // loading state on the result screen: same label restore, with the gold amount kept
+  const goldLoading = await page.evaluate(async () => {
+    const app = window.__dragonSurvivor;
+    app.ads.supported = true;
+    const btn = document.querySelector('#goldAdBtn');
+    const originalLabel = btn.querySelector('.btn-label').textContent;
+    let release;
+    app.ads.showRewarded = () =>
+      new Promise((resolve) => {
+        release = resolve;
+      });
+    btn.click();
+    await new Promise((r) => setTimeout(r, 80));
+    const during = { label: btn.querySelector('.btn-label').textContent, disabled: btn.disabled };
+    release({ status: 'dismissed' });
+    await new Promise((r) => setTimeout(r, 80));
+    const after = { label: btn.querySelector('.btn-label').textContent, disabled: btn.disabled };
+    return { originalLabel, during, after };
+  });
+  ok(/광고 불러오는 중/.test(goldLoading.during.label) && goldLoading.during.disabled === true,
+    `골드 2배 버튼도 로딩 중 표시 ("${goldLoading.during.label}")`);
+  ok(goldLoading.after.label === goldLoading.originalLabel && goldLoading.after.disabled === false,
+    `골드 금액이 담긴 원래 문구로 복귀 ("${goldLoading.after.label}")`);
+  await page.evaluate(() => {
+    window.__dragonSurvivor.ads.showRewarded = async () => ({ status: 'dismissed' });
+  });
 
   await page.click('#goldAdBtn');
   await page.waitForTimeout(500);

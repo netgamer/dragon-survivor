@@ -663,17 +663,44 @@ function pendingResultShowsGoldBonus() {
 
 function adOutcomeMessage(out, action) {
   if (out.status === 'unsupported') return '지금은 광고를 볼 수 없어요';
-  if (out.status === 'failed') return '광고를 불러오지 못했어요 · 잠시 후 다시 시도해 주세요';
+  if (out.status === 'failed') {
+    const tag = { timeout: 'timeout', no_fill: '1003', limited: '1005' }[out.reason] || out.reason || 'error';
+    return `광고를 불러오지 못했어요 · 잠시 후 다시 시도해 주세요 (${tag})`;
+  }
   return `광고를 끝까지 봐야 ${action} 받을 수 있어요`;
+}
+
+/**
+ * While the ad loads (up to 20s), the button says so and cannot be pressed
+ * again. `restore()` puts the exact label/sub text back, whatever it was.
+ */
+function beginAdLoading(btn) {
+  if (!btn) return () => {};
+  const label = btn.querySelector('.btn-label');
+  const sub = btn.querySelector('.btn-sub');
+  const prevLabel = label ? label.textContent : '';
+  const prevSub = sub ? sub.textContent : '';
+  if (label) label.textContent = '⏳ 광고 불러오는 중...';
+  if (sub) sub.textContent = '잠시만 기다려 주세요';
+  btn.disabled = true;
+  btn.classList.add('is-ad-loading');
+  btn.setAttribute('aria-busy', 'true');
+  return () => {
+    if (label) label.textContent = prevLabel;
+    if (sub) sub.textContent = prevSub;
+    btn.classList.remove('is-ad-loading');
+    btn.removeAttribute('aria-busy');
+    btn.disabled = false;
+  };
 }
 
 /** Egg gacha: watch a rewarded ad, get one free draw. */
 async function adPull() {
   if (busy || adBusy) return;
   adBusy = true;
-  if (el.adPull1) el.adPull1.disabled = true;
+  const restore = beginAdLoading(el.adPull1);
   const out = await ads.showRewarded('gacha');
-  if (el.adPull1) el.adPull1.disabled = false;
+  restore();
   adBusy = false;
   if (out.status !== 'rewarded') {
     syncAdButtons();
@@ -688,9 +715,9 @@ async function doubleGoldWithAd() {
   const res = shownResult;
   if (!res || !res.claimed || res.goldDoubled || adBusy) return;
   adBusy = true;
-  if (el.goldAdBtn) el.goldAdBtn.disabled = true;
+  const restore = beginAdLoading(el.goldAdBtn);
   const out = await ads.showRewarded('gold2x');
-  if (el.goldAdBtn) el.goldAdBtn.disabled = false;
+  restore();
   adBusy = false;
   if (out.status !== 'rewarded') {
     syncAdButtons();
@@ -1249,9 +1276,9 @@ function paintResult(res) {
 async function reviveWithAd() {
   if (!pendingResult || adBusy) return;
   adBusy = true;
-  if (el.reviveAdBtn) el.reviveAdBtn.disabled = true;
+  const restore = beginAdLoading(el.reviveAdBtn);
   const out = await ads.showRewarded('revive');
-  if (el.reviveAdBtn) el.reviveAdBtn.disabled = false;
+  restore();
   adBusy = false;
   if (out.status !== 'rewarded') {
     toast(adOutcomeMessage(out, '부활을'), 2200);
@@ -1673,6 +1700,7 @@ window.__dragonSurvivor = {
       goldDoubled: !!shownResult?.goldDoubled,
       goldVisible: !!(el.goldAdBtn && !el.goldAdBtn.hidden),
       goldBonus: shownResult?.goldBonus || 0,
+      lastOutcome: ads.lastOutcome ? { ...ads.lastOutcome } : null,
     },
   }),
   startBattle,
