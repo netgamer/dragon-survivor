@@ -2,6 +2,16 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
+    <!-- Google Analytics 4 -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-D2D4ZETDX8"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        dataLayer.push(arguments);
+      }
+      gtag('js', new Date());
+      gtag('config', 'G-D2D4ZETDX8');
+    </script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no"
@@ -18,8 +28,8 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%89%3C/text%3E%3C/svg%3E"
     />
-    <script type="module" crossorigin src="./assets/index-C7zGELdy.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/style-7N7G2NIU.css">
+    <script type="module" crossorigin src="./assets/index-BvZB_uuD.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/style-BfhUbSGV.css">
   </head>
   <body>
     <div id="app">
@@ -72,8 +82,12 @@
           <div class="panel stage-panel">
             <div class="panel-head">
               <h3>🗺 스테이지</h3>
+              <button class="dungeon-open" id="dungeonOpen" type="button" aria-expanded="false">
+                <span id="dungeonOpenBadge">🌲</span><span id="dungeonOpenName">숲속</span><i>▾</i>
+              </button>
               <span class="panel-tag" id="stageTag">0 / 30</span>
             </div>
+            <div class="dungeon-strip" id="dungeonStrip" role="listbox" aria-label="던전 선택" hidden></div>
             <div class="stage-strip" id="stageStrip" role="listbox" aria-label="도전할 스테이지 선택"></div>
             <p class="stage-desc" id="stageDesc"></p>
           </div>
@@ -248,6 +262,11 @@
           <span class="rw rw-gem">💎 <b id="resGem">0</b></span>
         </div>
         <p class="res-note" id="resNote"></p>
+
+        <button class="btn btn-ad" id="goldAdBtn" type="button" hidden>
+          <span class="btn-label">📺 광고 보고 골드 2배</span>
+          <span class="btn-sub">이번 판 골드를 한 번 더</span>
+        </button>
 
         <button class="btn btn-ad" id="reviveAdBtn" type="button" hidden>
           <span class="btn-label">📺 광고 보고 부활 (1회)</span>
