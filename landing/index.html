@@ -159,13 +159,13 @@
           scroll-padding-inline:11%; scrollbar-width:none; -ms-overflow-style:none;
           padding:14px 0 22px; border-radius:26px}
   .pstage::-webkit-scrollbar{display:none}
-  .pslide{flex:0 0 78%; scroll-snap-align:center; scroll-snap-stop:always;
-          display:grid; place-items:center; padding:0 8px}
-  .device{position:relative; width:clamp(268px, 30vw, 400px); padding:10px; border-radius:32px;
+  .pslide{flex:0 0 58%; scroll-snap-align:center; scroll-snap-stop:always;
+          display:grid; place-items:center; padding:0 10px}
+  .device{position:relative; width:100%; max-width:520px; padding:10px; border-radius:32px;
           background:linear-gradient(160deg,#3a2266,#100823); border:1px solid rgba(255,255,255,.24);
           box-shadow:0 30px 60px rgba(0,0,0,.66), 0 0 0 6px rgba(122,74,255,.12), inset 0 0 0 1px rgba(255,255,255,.05)}
   .device img{width:100%; border-radius:23px; background:#0b0618}
-  .pslide .device{transform:scale(.86); opacity:.5; transition:transform .32s ease, opacity .32s ease}
+  .pslide .device{transform:scale(.82); opacity:.45; transition:transform .32s ease, opacity .32s ease}
   .pslide.on .device{transform:scale(1); opacity:1;
     box-shadow:0 34px 64px rgba(0,0,0,.7), 0 0 0 7px rgba(122,74,255,.20), 0 0 60px rgba(122,74,255,.28), inset 0 0 0 1px rgba(255,255,255,.05)}
   .pslide figcaption{opacity:.35; transition:opacity .3s ease}
@@ -321,8 +321,9 @@
     .cta-row .btn{width:100%}
     .sticky{display:block}
     footer{padding-bottom:120px}
-    .pslide{flex-basis:86%}
-    .pstage{scroll-padding-inline:7%}
+    .pslide{flex-basis:88%}
+    .pstage{scroll-padding-inline:6%}
+    .device{max-width:none}
     .pnav{width:46px; height:46px; font-size:18px}
     .device{width:min(272px,74vw)}
     .hero .trust{gap:6px}
