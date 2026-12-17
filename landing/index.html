@@ -180,7 +180,7 @@
         box-shadow:0 8px 20px rgba(0,0,0,.45); backdrop-filter:blur(8px); transition:transform .14s, background .14s}
   .pnav:hover{background:linear-gradient(180deg, rgba(255,255,255,.26), rgba(255,255,255,.12))}
   .pnav:active{transform:translateY(-50%) scale(.96)}
-  .pnav.prev{left:-14px} .pnav.next{right:-14px}
+  .pnav.prev{left:-58px} .pnav.next{right:-58px}
   .pdots{display:flex; justify-content:center; gap:9px; margin-top:22px}
   .pdot{width:10px; height:10px; padding:0; border-radius:50%; cursor:pointer; border:0;
         background:rgba(255,255,255,.26); transition:width .18s ease, background .18s ease}
@@ -301,6 +301,7 @@
     .dgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
     .nav .links{display:none}
     .pnav.prev{left:-6px} .pnav.next{right:-6px}
+    .pnav{width:48px; height:48px}
   }
   @media (max-width: 760px){
     .split{grid-template-columns:1fr}
