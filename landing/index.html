@@ -81,7 +81,7 @@
 
   /* ── 히어로 (키 비주얼) ─────────────────────────────── */
   .hero{position:relative; overflow:hidden; isolation:isolate;
-        min-height:clamp(560px, 88vh, 800px); display:flex; align-items:center; padding:56px 0 64px}
+        min-height:clamp(540px, 84vh, 780px); display:flex; align-items:center; padding:56px 0 64px}
   .hero-bg{position:absolute; inset:0; z-index:-2;
            background:url(img/keyart.webp) 62% 42%/cover no-repeat}
   .hero-bg::after{content:""; position:absolute; inset:0;
@@ -154,13 +154,13 @@
     radial-gradient(70% 55% at 50% 0%, rgba(122,74,255,.30), transparent 70%),
     radial-gradient(45% 45% at 8% 90%, rgba(67,231,196,.14), transparent 70%),
     linear-gradient(180deg,#0a0517,#100722 55%,#0a0517)}
-  .carousel{position:relative; max-width:960px; margin:0 auto}
+  .carousel{position:relative; max-width:860px; margin:0 auto}
   .pstage{display:flex; overflow-x:auto; scroll-snap-type:x mandatory; scroll-behavior:smooth;
           scrollbar-width:none; -ms-overflow-style:none; border-radius:26px}
   .pstage::-webkit-scrollbar{display:none}
   .pslide{flex:0 0 100%; scroll-snap-align:center; scroll-snap-stop:always;
           display:grid; place-items:center; padding:6px 4px 10px}
-  .device{position:relative; width:min(300px,76vw); padding:10px; border-radius:32px;
+  .device{position:relative; width:clamp(268px, 30vw, 400px); padding:10px; border-radius:32px;
           background:linear-gradient(160deg,#3a2266,#100823); border:1px solid rgba(255,255,255,.24);
           box-shadow:0 30px 60px rgba(0,0,0,.66), 0 0 0 6px rgba(122,74,255,.12), inset 0 0 0 1px rgba(255,255,255,.05)}
   .device img{width:100%; border-radius:23px; background:#0b0618}
@@ -316,7 +316,7 @@
     .sticky{display:block}
     footer{padding-bottom:120px}
     .pnav{width:46px; height:46px; font-size:18px}
-    .device{width:min(264px,72vw)}
+    .device{width:min(272px,74vw)}
     .hero .trust{gap:6px}
     .chip{font-size:11.5px; padding:6px 10px}
   }
