@@ -103,6 +103,10 @@
             <span class="cta-main">출격하기</span>
             <span class="cta-sub" id="ctaSub">스테이지 1 · 보스 1 · 60초</span>
           </button>
+          <nav class="ds-web-links" id="ds-web-links" aria-label="제작 일지와 다른 스토어" hidden>
+            <a href="https://netgamer.github.io/dragon-survivor-blog/?utm_source=game_web&amp;utm_medium=home_link&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">📖 제작 일지</a>
+            <a href="https://m.onestore.co.kr/v2/ko-kr/app/0001014048?utm_source=game_web&amp;utm_medium=home_link&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">🛒 원스토어</a>
+          </nav>
         </section>
 
         <!-- --------------------------------------------------------- upgrade -->
@@ -341,8 +345,23 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 
+<style>
+  /* 웹(github.io)에서만 노출 — 앱(Capacitor·앱인토스) 안에서는 hidden 유지 */
+  .ds-web-links { display: flex; gap: 8px; margin-top: 10px; }
+  .ds-web-links[hidden] { display: none; }
+  .ds-web-links a { flex: 1 1 0; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 12px; border-radius: 12px; background: #ffffff0e; box-shadow: inset 0 0 0 1px #ffffff1f; color: #cfc6ee; font-size: 12px; font-weight: 800; text-decoration: none; }
+  .ds-web-links a:active { background: #ffffff1c; }
+</style>
+<script>
+  if (/\.github\.io$/.test(location.hostname)) {
+    var dsWebLinks = document.getElementById("ds-web-links");
+    if (dsWebLinks) dsWebLinks.hidden = false;
+  }
+</script>
 <!-- DS-BANNER:START -->
-<div id="ds-banner" role="region" aria-label="드래곤 서바이버 앱 설치 안내" hidden>
+<div id="ds-banner" role="region" aria-label="드래곤 서바이버 앱 설치 안내"
+     data-dismiss-days="7" data-dismiss-mode="ttl" data-hosts="*.github.io"
+     data-variant="auto" data-card-delay-seconds="45" hidden>
   <div class="ds-banner__inner">
     <a class="ds-banner__body"
        href="https://play.google.com/store/apps/details?id=com.netgamer.dragonsurvivor&amp;referrer=utm_source%3Dweb_landing%26utm_medium%3Dbanner%26utm_campaign%3Ddragon_survivor"
@@ -351,7 +370,7 @@
       <span class="ds-banner__mark" aria-hidden="true">🐉</span>
       <span class="ds-banner__copy">
         <strong>브라우저에서 한 판, 손에 쥐고 계속</strong>
-        <span>드래곤 서바이버 · 알을 깨서 6파츠 드래곤을 만들고, 스테이지를 버텨 보세요.</span>
+        <span class="ds-banner__sub">알 깨고 6파츠 드래곤 만들기</span>
       </span>
     </a>
     <a class="ds-banner__cta"
@@ -366,11 +385,36 @@
     </button>
   </div>
 </div>
+<!-- 시안 B v2 — 숫자 훅 카드 (첫 플레이 45초 경과 또는 첫 결과 화면 전환, 먼저 오는 조건 1회) -->
+<div id="ds-banner-card" class="ds-card" role="dialog" aria-modal="false"
+     aria-label="드래곤 서바이버 설치 안내" hidden>
+  <div class="ds-card__box">
+    <button class="ds-card__close" type="button" aria-label="설치 안내 닫기" data-ds-cta="banner_close">
+      <span aria-hidden="true">✕</span>
+    </button>
+    <div class="ds-card__mark" aria-hidden="true">🐉</div>
+    <div class="ds-card__copy">
+      <p class="ds-card__eyebrow">드래곤 서바이버</p>
+      <h2 class="ds-card__title">6대 던전 · 보스 14종</h2>
+      <p class="ds-card__hook">광고 없음 · 인앱 결제 없음</p>
+      <p class="ds-card__sub">브라우저에서 한 판 해 보고, 손에 쥐고 계속하세요.</p>
+      <div class="ds-card__actions">
+        <a class="ds-card__cta"
+           href="https://play.google.com/store/apps/details?id=com.netgamer.dragonsurvivor&amp;referrer=utm_source%3Dweb_landing%26utm_medium%3Dbanner%26utm_campaign%3Ddragon_survivor"
+           target="_blank" rel="noopener"
+           data-ds-cta="banner_button" data-ds-placement="number_card_button">Google Play에서 무료 설치</a>
+        <button class="ds-card__later" type="button" data-ds-cta="banner_later">나중에</button>
+      </div>
+    </div>
+  </div>
+</div>
 <style>
-  /* 배너는 #app(게임) 위에 고정되고, #app은 배너 높이만큼 내려간다. */
+  /* ── 시안 A v2: 상단 바(PC) / 하단 고정 바(모바일 ≤560px) ─────────────────────
+     배너는 #app(게임) 위에 고정되고, #app은 배너 높이만큼 비켜준다.
+     z-index 50 = 홈/상점 화면(#app, isolation:isolate) 위, 전투 화면(.battle 60)·모달(.modal 80~) 아래.
+     전투 중에는 배너가 전투 화면 뒤로 가려져 HUD(체력·웨이브)를 가리지 않는다. */
   html.ds-banner-on #app { top: var(--ds-banner-h, 64px) !important; }
   #ds-banner {
-    /* 50 = 홈/상점 화면(#app, isolate) 위, 전투 화면(.battle 60)·모달(.modal 80~) 아래 */
     position: fixed; top: 0; left: 0; right: 0; z-index: 50;
     display: block; box-sizing: border-box;
     padding-top: env(safe-area-inset-top, 0px);
@@ -384,19 +428,22 @@
     transform: translateY(-100%);
     transition: transform .28s cubic-bezier(.22, .61, .36, 1);
     will-change: transform;
+    touch-action: manipulation;
   }
   #ds-banner[hidden] { display: none !important; }
   #ds-banner[data-state="open"] { transform: translateY(0); }
   @media (prefers-reduced-motion: reduce) { #ds-banner { transition: none; } }
 
   #ds-banner .ds-banner__inner {
-    display: flex; align-items: center; gap: 10px;
+    display: flex; align-items: center; gap: 8px;
     max-width: 1080px; margin: 0 auto;
-    padding: 9px calc(12px + env(safe-area-inset-right, 0px)) 9px calc(12px + env(safe-area-inset-left, 0px));
-    min-height: 52px; box-sizing: border-box;
+    padding: 6px calc(8px + env(safe-area-inset-right, 0px)) 6px calc(10px + env(safe-area-inset-left, 0px));
+    min-height: 56px; box-sizing: border-box;
   }
+  /* 본문(제목+서브) 링크: 터치 영역 44px 이상 확보 */
   #ds-banner .ds-banner__body {
     display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto;
+    min-height: 44px; padding: 4px 6px; margin: -2px -4px;
     text-decoration: none; color: inherit; border-radius: 10px; outline-offset: 2px;
   }
   #ds-banner .ds-banner__mark {
@@ -406,60 +453,273 @@
     border: 1px solid rgba(255, 255, 255, .18);
     box-shadow: 0 4px 12px rgba(0, 0, 0, .28);
   }
-  #ds-banner .ds-banner__copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  #ds-banner .ds-banner__copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
   #ds-banner .ds-banner__copy strong {
     font-size: 14px; font-weight: 800; line-height: 1.25;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  #ds-banner .ds-banner__copy span {
-    font-size: 12px; font-weight: 500; line-height: 1.3; color: rgba(255, 255, 255, .74);
+  /* 시안 A v2: 서브 문구 1줄 말줄임(nowrap + overflow hidden + ellipsis) */
+  #ds-banner .ds-banner__sub {
+    font-size: 12px; font-weight: 500; line-height: 1.3; color: rgba(255, 255, 255, .86);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  /* CTA: 최소 44px 높이 · 최소 44px 폭 · 고대비(어두운 글자 / 밝은 노랑) */
   #ds-banner .ds-banner__cta {
     flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
-    min-height: 38px; padding: 0 14px; border-radius: 11px;
-    font-size: 13px; font-weight: 800; color: #200a2e; text-decoration: none;
+    min-height: 44px; min-width: 44px; padding: 0 16px; border-radius: 12px;
+    font-size: 13.5px; font-weight: 800; color: #200a2e; text-decoration: none;
     background: linear-gradient(180deg, #ffe382, #ffbf3c);
     box-shadow: 0 6px 16px rgba(255, 176, 43, .35), inset 0 1px 0 rgba(255, 255, 255, .7);
-    white-space: nowrap;
+    white-space: nowrap; outline-offset: 2px;
   }
   #ds-banner .ds-banner__cta:active { transform: translateY(1px); }
+  #ds-banner .ds-banner__cta:focus-visible,
+  #ds-banner .ds-banner__close:focus-visible,
+  #ds-banner .ds-banner__body:focus-visible { outline: 2px solid #ffe382; outline-offset: 2px; }
   #ds-banner .ds-banner__cta-short { display: none; }
+  /* 닫기: 아이콘은 작게, 터치 영역은 44×44 */
   #ds-banner .ds-banner__close {
-    flex: 0 0 auto; width: 30px; height: 30px; margin-left: 2px;
+    flex: 0 0 auto; width: 44px; height: 44px; margin-left: -2px;
     display: grid; place-items: center; cursor: pointer;
-    color: rgba(255, 255, 255, .62); background: transparent; border: 0; border-radius: 9px;
-    font-size: 13px; line-height: 1;
+    color: rgba(255, 255, 255, .78); background: transparent; border: 0; border-radius: 11px;
+    font-size: 13px; line-height: 1; touch-action: manipulation;
   }
-  #ds-banner .ds-banner__close:hover { color: #fff; background: rgba(255, 255, 255, .1); }
+  #ds-banner .ds-banner__close:hover { color: #fff; background: rgba(255, 255, 255, .10); }
 
-  /* 좁은 화면: 서브 문구를 숨기고 CTA를 짧게 */
+  /* ── 시안 A v2 · PC(≥561px): 텍스트 영역 padding-right = CTA 너비 + 24px 이상 ──
+     CTA·닫기는 오른쪽에 absolute로 고정하고, 텍스트 영역은
+     padding-right = CTA 너비(--ds-banner-cta-w) + 24px(규격) + 44px(닫기) + 16px(간격) 을 비운다.
+     CTA 너비는 JS가 실제 렌더 폭으로 측정해 넣는다(폰트·배율에 따라 달라짐). */
+  @media (min-width: 561px) {
+    #ds-banner .ds-banner__inner {
+      position: relative; display: block;
+      padding-right: calc(var(--ds-banner-cta-w, 184px) + 24px + 44px + 16px + env(safe-area-inset-right, 0px));
+    }
+    #ds-banner .ds-banner__body { width: 100%; box-sizing: border-box; margin: 0; padding: 6px 0; }
+    #ds-banner .ds-banner__cta {
+      position: absolute; top: 50%; right: calc(52px + env(safe-area-inset-right, 0px));
+      transform: translateY(-50%);
+    }
+    #ds-banner .ds-banner__cta:active { transform: translateY(calc(-50% + 1px)); }
+    #ds-banner .ds-banner__close {
+      position: absolute; top: 50%; right: calc(8px + env(safe-area-inset-right, 0px));
+      transform: translateY(-50%); margin-left: 0;
+    }
+  }
+
+  /* ── 시안 A v2 · 모바일(≤560px): 하단 고정 바 ─────────────────────────────── */
   @media (max-width: 560px) {
+    html.ds-banner-on #app { top: 0 !important; bottom: var(--ds-banner-h, 64px) !important; }
+    #ds-banner {
+      top: auto; bottom: 0; padding-top: 0;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      transform: translateY(100%);
+      box-shadow: 0 -8px 24px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08);
+    }
+    #ds-banner[data-state="open"] { transform: translateY(0); }
+    #ds-banner .ds-banner__inner { gap: 6px; }
     #ds-banner .ds-banner__copy strong { font-size: 13px; }
-    #ds-banner .ds-banner__copy span { display: none; }
-    #ds-banner .ds-banner__cta { padding: 0 11px; font-size: 12px; }
+    #ds-banner .ds-banner__sub { display: none; }
+    #ds-banner .ds-banner__cta { padding: 0 12px; font-size: 12.5px; }
     #ds-banner .ds-banner__cta-full { display: none; }
     #ds-banner .ds-banner__cta-short { display: inline; }
   }
   @media (max-width: 360px) {
     #ds-banner .ds-banner__mark { display: none; }
+    #ds-banner .ds-banner__copy strong { font-size: 12.5px; }
+  }
+  /* 가로 모드·낮은 화면(게임 플레이 영역 보호): 한 줄 높이만 남긴다 */
+  @media (max-height: 430px) and (orientation: landscape) {
+    #ds-banner .ds-banner__inner { min-height: 48px; padding-top: 2px; padding-bottom: 2px; }
+    #ds-banner .ds-banner__sub { display: none; }
+    #ds-banner .ds-banner__mark { display: none; }
+  }
+
+  /* ── 시안 B v2: 숫자 훅 카드 ────────────────────────────────────────────────
+     결과 모달(.modal 80)·전투(.battle 60) 위, 토스트(120) 아래.
+     컨테이너는 pointer-events:none — 카드 바깥 터치는 게임으로 통과해 조작을 막지 않는다. */
+  #ds-banner-card {
+    position: fixed; inset: 0; z-index: 90;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px calc(16px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+    box-sizing: border-box; pointer-events: none;
+    font-family: Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", system-ui, -apple-system, "Malgun Gothic", sans-serif;
+    letter-spacing: -0.01em;
+  }
+  #ds-banner-card[hidden] { display: none !important; }
+  #ds-banner-card .ds-card__box {
+    pointer-events: auto; position: relative;
+    display: flex; align-items: center; gap: 16px;
+    width: min(560px, 100%); box-sizing: border-box;
+    padding: 20px 18px 18px; border-radius: 20px;
+    background: #ffffff; color: #1a0f2e;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, .55), 0 0 0 1px rgba(26, 15, 46, .08);
+    animation: ds-card-in .22s ease-out;
+  }
+  @keyframes ds-card-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #ds-banner-card .ds-card__box { animation: none; } }
+  #ds-banner-card .ds-card__mark {
+    flex: 0 0 auto; width: 84px; height: 84px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 40px; line-height: 1;
+    background: radial-gradient(circle at 35% 30%, #5eead4, #14b8a6 70%, #0d9488);
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .35);
+  }
+  #ds-banner-card .ds-card__copy { min-width: 0; flex: 1 1 auto; }
+  #ds-banner-card .ds-card__eyebrow { margin: 0 0 4px; font-size: 11.5px; font-weight: 800; color: #5b21b6; }
+  #ds-banner-card .ds-card__title { margin: 0; font-size: 22px; font-weight: 900; line-height: 1.22; color: #1a0f2e; word-break: keep-all; }
+  #ds-banner-card .ds-card__hook { margin: 4px 0 0; font-size: 15px; font-weight: 800; line-height: 1.3; color: #b93c00; }
+  #ds-banner-card .ds-card__sub { margin: 6px 0 0; font-size: 13px; font-weight: 500; line-height: 1.4; color: #4b5563; word-break: keep-all; }
+  #ds-banner-card .ds-card__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  #ds-banner-card .ds-card__cta {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; min-width: 44px; padding: 0 18px; border-radius: 12px;
+    font-size: 14px; font-weight: 800; color: #200a2e; text-decoration: none;
+    background: linear-gradient(180deg, #ffe382, #ffbf3c);
+    box-shadow: 0 6px 16px rgba(255, 176, 43, .35), inset 0 1px 0 rgba(255, 255, 255, .7);
+    white-space: nowrap; outline-offset: 2px;
+  }
+  #ds-banner-card .ds-card__cta:active { transform: translateY(1px); }
+  #ds-banner-card .ds-card__later {
+    min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 10px;
+    background: transparent; color: #374151; font-size: 13.5px; font-weight: 700;
+    cursor: pointer; touch-action: manipulation; outline-offset: 2px;
+  }
+  #ds-banner-card .ds-card__later:hover { background: #f3f4f6; }
+  #ds-banner-card .ds-card__close {
+    position: absolute; top: 6px; right: 6px; width: 44px; height: 44px;
+    display: grid; place-items: center; cursor: pointer;
+    color: #4b5563; background: transparent; border: 0; border-radius: 11px;
+    font-size: 15px; line-height: 1; touch-action: manipulation;
+  }
+  #ds-banner-card .ds-card__close:hover { color: #111827; background: #f3f4f6; }
+  #ds-banner-card .ds-card__cta:focus-visible,
+  #ds-banner-card .ds-card__later:focus-visible,
+  #ds-banner-card .ds-card__close:focus-visible { outline: 2px solid #5b21b6; outline-offset: 2px; }
+  @media (max-width: 420px) {
+    #ds-banner-card .ds-card__box { flex-direction: column; text-align: center; gap: 10px; padding-top: 22px; }
+    #ds-banner-card .ds-card__title { font-size: 20px; }
+    #ds-banner-card .ds-card__actions { justify-content: center; }
   }
 </style>
 <script>
 (function () {
   "use strict";
-  var BANNER_VERSION = "v1.1-2026-12-17";
+  var BANNER_VERSION = "v1.2.0-2026-12-17";
   var STORE_URL = "https://play.google.com/store/apps/details?id=com.netgamer.dragonsurvivor" +
     "&referrer=utm_source%3Dweb_landing%26utm_medium%3Dbanner%26utm_campaign%3Ddragon_survivor";
   var UTM = { source: "web_landing", medium: "banner", campaign: "dragon_survivor" };
-  var STORAGE_KEY = "ds_banner_dismissed_at";
-  var DISMISS_DAYS = 7;
+  var DISMISS_KEY = "ds_banner_dismissed_at";   // v1.0/v1.1과 같은 키 — 닫으면 두 시안 모두 7일 숨김
+  var SESSION_KEY = "ds_banner_closed";         // 탭 세션 동안 닫힘
+  var CLICK_KEY = "ds_banner_clicked_at";       // CTA 클릭 후 재노출 억제(옵션)
+  var VARIANT_KEY = "ds_banner_ab_variant";     // A/B 50/50 배정을 방문자에게 고정
+  var CARD_SHOWN_KEY = "ds_banner_card_shown";  // 시안 B 1회만 노출(탭 세션)
+  var CTA_LABEL = "Google Play에서 무료 설치";
+
+  var banner = document.getElementById("ds-banner");
+  var card = document.getElementById("ds-banner-card");
+  if (!banner) return;
+
+  var opt = window.DS_BANNER_OPTS || {};
+  function attr(el, name, fallback) {
+    if (!el) return fallback;
+    var v = el.getAttribute(name);
+    return (v === null || v === "") ? fallback : v;
+  }
+  function number(value, fallback) {
+    var n = parseInt(value, 10);
+    return isNaN(n) || n < 0 ? fallback : n;
+  }
+
+  var DISMISS_DAYS = number(opt.dismissDays != null ? opt.dismissDays : attr(banner, "data-dismiss-days", "7"), 7);
+  var SESSION_ONLY = opt.sessionOnly === true || String(attr(banner, "data-dismiss-mode", "ttl")) === "session";
+  var CLICK_COOLDOWN_DAYS = number(opt.clickCooldownDays != null ? opt.clickCooldownDays : attr(banner, "data-click-cooldown-days", "0"), 0);
+  var HOSTS = String(opt.hosts || attr(banner, "data-hosts", "*.github.io")).split(",");
+
+  // ── 노출 조건 1: 배포 호스트에서만 ────────────────────────────────────────────
+  // 같은 index.html이 안드로이드 앱(Capacitor · https://localhost)과 앱인토스 번들로도 들어간다.
+  // 앱 안에서 "Google Play에서 설치" 배너가 뜨면 안 되므로 호스트로 막는다.
+  function hostAllowed() {
+    var host = location.hostname;
+    for (var i = 0; i < HOSTS.length; i++) {
+      var p = HOSTS[i].replace(/^\s+|\s+$/g, "").toLowerCase();
+      if (!p || p === "*") return true;
+      if (p.indexOf("*.") === 0) {
+        var rootHost = p.slice(2);
+        if (host === rootHost || host.slice(-(rootHost.length + 1)) === "." + rootHost) return true;
+      } else if (host === p) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (!hostAllowed()) return;
+
+  // ── 노출 조건 2: 최상위 창에서만(임베드된 iframe 안에서는 설치 배너를 띄우지 않는다) ──
+  if (!opt.allowIframe) {
+    try { if (window.top && window.top !== window.self) return; } catch (e) { /* 교차 출처면 판단 불가 → 노출 */ }
+  }
+
+  // ── 시안 배정: A(상단/하단 바) · B(숫자 훅 카드) 중 한 시안만 50/50 고정 ─────────
+  // "시안 A와 동시 노출 금지" — 방문자는 A/B 중 하나만 받는다. 강제하려면 data-variant="A"|"B".
+  function resolveVariant() {
+    var forced = String(opt.variant || attr(banner, "data-variant", "auto")).toUpperCase();
+    if (forced === "A" || forced === "B") return forced;
+    try {
+      var saved = localStorage.getItem(VARIANT_KEY);
+      if (saved === "A" || saved === "B") return saved;
+    } catch (e) { /* 저장소 차단 시 아래에서 무작위 배정 */ }
+    var pick = Math.random() < 0.5 ? "A" : "B";
+    try { localStorage.setItem(VARIANT_KEY, pick); } catch (e) { /* 무시 */ }
+    return pick;
+  }
+  var VARIANT = resolveVariant();
+  if (VARIANT === "B" && !card) VARIANT = "A";   // 카드 요소가 없는 부분 설치본은 A로 폴백
+
+  // ── 닫기 상태 읽기 ───────────────────────────────────────────────────────────
+  function sessionClosed() {
+    try { return sessionStorage.getItem(SESSION_KEY) === "1"; } catch (e) { return false; }
+  }
+  function ttlClosed() {
+    if (SESSION_ONLY || DISMISS_DAYS <= 0) return false;
+    try {
+      var at = parseInt(localStorage.getItem(DISMISS_KEY) || "0", 10);
+      return at > 0 && (Date.now() - at) < DISMISS_DAYS * 864e5;
+    } catch (e) { return false; }
+  }
+  function clickJustNow() {
+    if (CLICK_COOLDOWN_DAYS <= 0) return false;
+    try {
+      var at = parseInt(localStorage.getItem(CLICK_KEY) || "0", 10);
+      return at > 0 && (Date.now() - at) < CLICK_COOLDOWN_DAYS * 864e5;
+    } catch (e) { return false; }
+  }
+  function closedState() {
+    if (sessionClosed()) return "session";
+    if (ttlClosed()) return "ttl";
+    if (clickJustNow()) return "clicked";
+    return "";
+  }
+
+  // ── 계측 ─────────────────────────────────────────────────────────────────────
+  function deviceType() {
+    var ua = navigator.userAgent || "";
+    if (/iPad|Tablet|PlayBook|Silk|Kindle/i.test(ua)) return "tablet";
+    if (/Android/i.test(ua) && !/Mobile/i.test(ua)) return "tablet";
+    if (/Mobi|iPhone|iPod|Android|Windows Phone/i.test(ua)) return "mobile";
+    return "desktop";
+  }
+  var DEVICE = deviceType();
+  var VIEWPORT = (window.innerWidth || 0) + "x" + (window.innerHeight || 0);
 
   function track(name, params) {
     var payload = {
       page_location: location.href,
       page_title: document.title,
+      page_referrer: document.referrer || "",
       banner_version: BANNER_VERSION,
+      variant: VARIANT,
+      device_type: DEVICE,
+      viewport: VIEWPORT,
       utm_source: UTM.source,
       utm_medium: UTM.medium,
       utm_campaign: UTM.campaign
@@ -471,87 +731,15 @@
     } catch (e) { /* 계측 실패가 화면을 막지 않는다 */ }
   }
 
-  function dismissedRecently() {
-    try {
-      var at = parseInt(localStorage.getItem(STORAGE_KEY) || "0", 10);
-      return at > 0 && (Date.now() - at) < DISMISS_DAYS * 864e5;
-    } catch (e) { return false; }
-  }
-
-  // 웹 배포본(https://netgamer.github.io/dragon-survivor/)에서만 노출한다.
-  // 같은 index.html이 안드로이드 앱(Capacitor · https://localhost)과 앱인토스 번들로도 들어가므로
-  // 앱 안에서 "Google Play에서 설치" 배너가 뜨지 않도록 호스트로 막는다.
-  if (!/(^|\.)github\.io$/.test(location.hostname)) return;
-
-  var banner = document.getElementById("ds-banner");
-  if (!banner) return;
-
-  if (dismissedRecently()) { banner.hidden = true; return; }
-
   var root = document.documentElement;
-  var shown = false;
 
-  function applyHeight() {
-    var h = Math.round(banner.getBoundingClientRect().height);
-    if (h > 0) {
-      root.style.setProperty("--ds-banner-h", h + "px");
-      root.classList.add("ds-banner-on");
-      // 게임 캔버스가 컨테이너 크기를 다시 재도록 한 번 알린다.
-      try { window.dispatchEvent(new Event("resize")); } catch (e) {}
-    }
-  }
-
-  function show() {
-    if (shown) return;
-    shown = true;
-    banner.hidden = false;
-    requestAnimationFrame(function () {
-      banner.setAttribute("data-state", "open");
-      applyHeight();
-      track("banner_impression", {
-        placement: "top_banner",
-        cta_text: "Google Play에서 무료 설치",
-        link_url: STORE_URL
-      });
-    });
-  }
-
-  function hide(reason) {
-    banner.removeAttribute("data-state");
-    root.classList.remove("ds-banner-on");
-    root.style.removeProperty("--ds-banner-h");
-    setTimeout(function () { banner.hidden = true; }, 300);
-    try { window.dispatchEvent(new Event("resize")); } catch (e) {}
-  }
-
-  banner.addEventListener("click", function (e) {
-    var close = e.target.closest ? e.target.closest(".ds-banner__close") : null;
-    if (close) {
-      e.preventDefault();
-      try { localStorage.setItem(STORAGE_KEY, String(Date.now())); } catch (err) {}
-      track("banner_dismiss", { placement: "top_banner", dismiss_days: DISMISS_DAYS });
-      hide("dismiss");
-      return;
-    }
-    var cta = e.target.closest ? e.target.closest("[data-ds-cta]") : null;
-    if (cta && cta.tagName === "A") {
-      track("store_cta_click", {
-        placement: cta.getAttribute("data-ds-placement") || "top_banner",
-        cta_id: cta.getAttribute("data-ds-cta"),
-        cta_text: (cta.textContent || "").replace(/\s+/g, " ").trim(),
-        store: "google_play",
-        package_name: "com.netgamer.dragonsurvivor",
-        link_url: cta.href
-      });
-    }
-  }, false);
-
-  // 스크롤 깊이(25/50/75/100%) — 게임 화면은 스크롤이 잠겨 있어 발화하지 않을 수 있다.
+  // ── scroll_depth: 스크롤할 것이 없으면 보내지 않는다(게임 페이지는 overflow:hidden) ──
   var marks = [25, 50, 75, 100], sent = {};
   function onScroll() {
     var doc = document.documentElement;
     var max = (doc.scrollHeight - window.innerHeight);
-    var pct = max > 0 ? Math.min(100, Math.round((window.scrollY / max) * 100)) : 100;
+    if (max <= 0) return;
+    var pct = Math.min(100, Math.round((window.scrollY / max) * 100));
     for (var i = 0; i < marks.length; i++) {
       var m = marks[i];
       if (pct >= m && !sent[m]) { sent[m] = 1; track("scroll_depth", { percent_scrolled: m }); }
@@ -559,13 +747,273 @@
   }
   window.addEventListener("scroll", onScroll, { passive: true });
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { show(); requestAnimationFrame(onScroll); });
-  } else {
-    show();
-    requestAnimationFrame(onScroll);
+  // 이미 닫은 방문자(세션·TTL 7일·직전 클릭)에게는 어느 시안도 띄우지 않는다.
+  if (closedState()) {
+    banner.hidden = true;
+    if (card) card.hidden = true;
+    return;
   }
-  window.addEventListener("resize", function () { if (shown && banner.getAttribute("data-state") === "open") applyHeight(); });
+
+  // ══ 시안 A v2 — 상단 바(PC) / 하단 고정 바(모바일) ══════════════════════════════
+  function initA() {
+    var ctaEl = banner.querySelector(".ds-banner__cta");
+    var shown = false;
+    var shownAt = 0;
+    var resizeQueued = false;
+
+    // PC 규격: 텍스트 영역 padding-right 가 CTA 실제 너비 + 24px 이상이 되도록 폭을 재서 넘긴다.
+    function measureCta() {
+      if (!ctaEl) return;
+      var w = Math.ceil(ctaEl.getBoundingClientRect().width);
+      if (w > 0) banner.style.setProperty("--ds-banner-cta-w", w + "px");
+    }
+
+    // ── 높이 반영: 게임 화면(#app)을 배너 높이만큼 비켜 HUD를 가리지 않는다(PC 위·모바일 아래) ──
+    function applyHeight() {
+      var h = Math.round(banner.getBoundingClientRect().height);
+      if (h <= 0) return;
+      root.style.setProperty("--ds-banner-h", h + "px");
+      root.classList.add("ds-banner-on");
+      if (resizeQueued) return;
+      resizeQueued = true;
+      requestAnimationFrame(function () {
+        resizeQueued = false;
+        try { window.dispatchEvent(new Event("resize")); } catch (e) {}   // 게임 캔버스가 컨테이너 크기를 다시 잰다
+      });
+    }
+
+    function show() {
+      if (shown) return;
+      shown = true;
+      shownAt = Date.now();
+      banner.hidden = false;
+      requestAnimationFrame(function () {
+        measureCta();
+        banner.setAttribute("data-state", "open");
+        applyHeight();
+        var afterMs = 0;
+        try { if (window.performance && performance.now) afterMs = Math.round(performance.now()); } catch (e) {}
+        track("banner_impression", {
+          variant: "A",
+          placement: "top_banner",
+          cta_text: CTA_LABEL,
+          link_url: STORE_URL,
+          shown_after_ms: afterMs,
+          dismiss_days: DISMISS_DAYS,
+          dismiss_scope: SESSION_ONLY ? "session" : (DISMISS_DAYS > 0 ? "session+ttl" : "session")
+        });
+      });
+    }
+
+    function hide() {
+      banner.removeAttribute("data-state");
+      root.classList.remove("ds-banner-on");
+      root.style.removeProperty("--ds-banner-h");
+      setTimeout(function () { banner.hidden = true; }, 300);
+      try { window.dispatchEvent(new Event("resize")); } catch (e) {}
+    }
+
+    banner.addEventListener("click", function (e) {
+      var target = e.target;
+      if (!target || !target.closest) return;
+
+      if (target.closest(".ds-banner__close")) {
+        e.preventDefault();
+        var stored = "session";
+        try { sessionStorage.setItem(SESSION_KEY, "1"); } catch (err) {}
+        if (!SESSION_ONLY && DISMISS_DAYS > 0) {
+          try { localStorage.setItem(DISMISS_KEY, String(Date.now())); stored = "session+ttl"; } catch (err) { stored = "session"; }
+        }
+        track("banner_close", {
+          variant: "A",
+          placement: "top_banner",
+          visible_ms: shownAt ? (Date.now() - shownAt) : 0,
+          dismiss_days: DISMISS_DAYS,
+          dismiss_scope: SESSION_ONLY ? "session" : (DISMISS_DAYS > 0 ? "session+ttl" : "session"),
+          storage_used: stored
+        });
+        hide();
+        return;
+      }
+
+      var cta = target.closest("[data-ds-cta]");
+      if (cta && cta.tagName === "A") {
+        if (CLICK_COOLDOWN_DAYS > 0) {
+          try { localStorage.setItem(CLICK_KEY, String(Date.now())); } catch (err) {}
+        }
+        track("store_cta_click", {
+          variant: "A",
+          placement: cta.getAttribute("data-ds-placement") || "top_banner",
+          cta_id: cta.getAttribute("data-ds-cta"),
+          cta_text: (cta.textContent || "").replace(/\s+/g, " ").trim(),
+          store: "google_play",
+          package_name: "com.netgamer.dragonsurvivor",
+          link_url: cta.href,
+          banner_visible_ms: shownAt ? (Date.now() - shownAt) : 0
+        });
+      }
+    }, false);
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", function () { show(); requestAnimationFrame(onScroll); });
+    } else {
+      show();
+      requestAnimationFrame(onScroll);
+    }
+    window.addEventListener("resize", function () {
+      measureCta();
+      if (shown && banner.getAttribute("data-state") === "open") applyHeight();
+    });
+    window.addEventListener("orientationchange", function () {
+      if (shown && banner.getAttribute("data-state") === "open") setTimeout(function () { measureCta(); applyHeight(); }, 120);
+    });
+    if (window.ResizeObserver) {
+      try {
+        new ResizeObserver(function () {
+          measureCta();
+          if (shown && banner.getAttribute("data-state") === "open") applyHeight();
+        }).observe(banner);
+        if (ctaEl) new ResizeObserver(measureCta).observe(ctaEl);
+      } catch (e) { /* 구형 브라우저는 resize로 충분 */ }
+    }
+  }
+
+  // ══ 시안 B v2 — 숫자 훅 카드 ═════════════════════════════════════════════════════
+  // 트리거(둘 중 먼저 오는 조건에서 1회만):
+  //   ① 첫 플레이 시작(body.in-battle / #battle 표시) 후 45초 경과
+  //   ② 첫 게임오버 / 결과 화면 전환(#result.open) — 조작 중 방해 방지를 위해 결과 화면 우선
+  // 폐기: 스크롤 50% 트리거(이 페이지는 scrollHeight == innerHeight, overflow:hidden 고정 화면)
+  function initB() {
+    banner.hidden = true;
+    var resultEl = document.getElementById("result");
+    var battleEl = document.getElementById("battle");
+    var delaySeconds = number(opt.cardDelaySeconds != null ? opt.cardDelaySeconds : attr(banner, "data-card-delay-seconds", "45"), 45);
+    var delayMs = delaySeconds * 1000;
+    var playStartedAt = 0;
+    var timerId = 0;
+    var cardShown = false;
+    var cardShownAt = 0;
+    var cardTrigger = "";
+    var resultHandled = false;
+
+    function resultOpen() {
+      return !!(resultEl && (resultEl.classList.contains("open") || resultEl.getAttribute("aria-hidden") === "false"));
+    }
+    function inBattle() {
+      if (document.body.classList.contains("in-battle")) return true;
+      return !!(battleEl && !battleEl.hidden && battleEl.getAttribute("aria-hidden") === "false");
+    }
+    function alreadyShown() {
+      try { return sessionStorage.getItem(CARD_SHOWN_KEY) === "1"; } catch (e) { return false; }
+    }
+    function showCard(trigger) {
+      if (cardShown || alreadyShown()) return;
+      // 시안 A와 동시 노출 금지: 상단 바(A)가 열려 있으면 카드를 띄우지 않는다(배정상 한 방문자에 한 시안).
+      if (!banner.hidden && banner.getAttribute("data-state") === "open") return;
+      cardShown = true;
+      cardShownAt = Date.now();
+      cardTrigger = trigger;
+      try { sessionStorage.setItem(CARD_SHOWN_KEY, "1"); } catch (e) {}
+      card.hidden = false;
+      requestAnimationFrame(function () {
+        card.setAttribute("data-state", "open");
+        var afterMs = 0;
+        try { if (window.performance && performance.now) afterMs = Math.round(performance.now()); } catch (e) {}
+        track("banner_impression", {
+          variant: "B",
+          placement: "number_card",
+          trigger: trigger,
+          cta_text: CTA_LABEL,
+          link_url: STORE_URL,
+          shown_after_ms: afterMs,
+          since_play_ms: playStartedAt ? (Date.now() - playStartedAt) : 0,
+          dismiss_days: DISMISS_DAYS,
+          dismiss_scope: SESSION_ONLY ? "session" : (DISMISS_DAYS > 0 ? "session+ttl" : "session")
+        });
+      });
+    }
+    function hideCard() {
+      card.removeAttribute("data-state");
+      card.hidden = true;
+    }
+    function onPlayStart() {
+      if (playStartedAt || cardShown) return;
+      playStartedAt = Date.now();
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(function () {
+        timerId = 0;
+        if (cardShown) return;
+        if (resultOpen()) { onResult(); return; }   // 결과 화면 우선
+        if (inBattle()) showCard("play_45s");
+      }, delayMs);
+    }
+    function onResult() {
+      if (cardShown || resultHandled) return;
+      resultHandled = true;
+      if (timerId) { clearTimeout(timerId); timerId = 0; }
+      showCard("result");
+    }
+    function evaluate() {
+      if (cardShown) return;
+      if (resultOpen()) {
+        if (!playStartedAt) playStartedAt = Date.now();
+        onResult();
+        return;
+      }
+      if (inBattle()) onPlayStart();
+    }
+
+    card.addEventListener("click", function (e) {
+      var target = e.target;
+      if (!target || !target.closest) return;
+      var laterBtn = target.closest(".ds-card__later");
+      if (laterBtn || target.closest(".ds-card__close")) {
+        e.preventDefault();
+        var stored = "session";
+        try { sessionStorage.setItem(SESSION_KEY, "1"); } catch (err) {}
+        if (!SESSION_ONLY && DISMISS_DAYS > 0) {
+          try { localStorage.setItem(DISMISS_KEY, String(Date.now())); stored = "session+ttl"; } catch (err) { stored = "session"; }
+        }
+        track("banner_close", {
+          variant: "B",
+          placement: "number_card",
+          trigger: cardTrigger,
+          close_method: laterBtn ? "later" : "close_button",
+          visible_ms: cardShownAt ? (Date.now() - cardShownAt) : 0,
+          dismiss_days: DISMISS_DAYS,
+          dismiss_scope: SESSION_ONLY ? "session" : (DISMISS_DAYS > 0 ? "session+ttl" : "session"),
+          storage_used: stored
+        });
+        hideCard();
+        return;
+      }
+      var cta = target.closest("[data-ds-cta]");
+      if (cta && cta.tagName === "A") {
+        if (CLICK_COOLDOWN_DAYS > 0) { try { localStorage.setItem(CLICK_KEY, String(Date.now())); } catch (err) {} }
+        track("store_cta_click", {
+          variant: "B",
+          placement: cta.getAttribute("data-ds-placement") || "number_card_button",
+          cta_id: cta.getAttribute("data-ds-cta"),
+          cta_text: (cta.textContent || "").replace(/\s+/g, " ").trim(),
+          trigger: cardTrigger,
+          store: "google_play",
+          package_name: "com.netgamer.dragonsurvivor",
+          link_url: cta.href,
+          banner_visible_ms: cardShownAt ? (Date.now() - cardShownAt) : 0
+        });
+      }
+    }, false);
+
+    // 게임 코드는 건드리지 않고 DOM 상태만 본다:
+    //   플레이 시작 = body.in-battle 추가 / #battle hidden 해제, 결과 화면 = #result.open
+    var mo = new MutationObserver(evaluate);
+    if (resultEl) mo.observe(resultEl, { attributes: true, attributeFilter: ["class", "aria-hidden"] });
+    if (battleEl) mo.observe(battleEl, { attributes: true, attributeFilter: ["hidden", "aria-hidden"] });
+    mo.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    evaluate();
+  }
+
+  if (VARIANT === "A") initA(); else initB();
 })();
 </script>
 <!-- DS-BANNER:END -->
