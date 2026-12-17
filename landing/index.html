@@ -156,9 +156,10 @@
     linear-gradient(180deg,#0a0517,#100722 55%,#0a0517)}
   .carousel{position:relative; max-width:860px; margin:0 auto}
   .pstage{display:flex; overflow-x:auto; scroll-snap-type:x mandatory; scroll-behavior:smooth;
-          scroll-padding-inline:11%; scrollbar-width:none; -ms-overflow-style:none;
+          scroll-padding-inline:21%; scrollbar-width:none; -ms-overflow-style:none;
           padding:14px 0 22px; border-radius:26px}
   .pstage::-webkit-scrollbar{display:none}
+  .pstage::before,.pstage::after{content:""; flex:0 0 21%; align-self:stretch}
   .pslide{flex:0 0 58%; scroll-snap-align:center; scroll-snap-stop:always;
           display:grid; place-items:center; padding:0 10px}
   .device{position:relative; width:100%; max-width:520px; padding:10px; border-radius:32px;
@@ -323,6 +324,7 @@
     footer{padding-bottom:120px}
     .pslide{flex-basis:88%}
     .pstage{scroll-padding-inline:6%}
+    .pstage::before,.pstage::after{flex-basis:6%}
     .device{max-width:none}
     .pnav{width:46px; height:46px; font-size:18px}
     .device{width:min(272px,74vw)}
@@ -807,7 +809,7 @@
     }
     function go(i) {
       cur = (i + slides.length) % slides.length;
-      var target = slides[cur].offsetLeft - slides[0].offsetLeft
+      var target = slides[cur].offsetLeft
                  - Math.max(0, (stage.clientWidth - slides[cur].clientWidth) / 2);
       if (stage.scrollTo) stage.scrollTo({ left: target, behavior: "smooth" });
       else stage.scrollLeft = target;
@@ -816,7 +818,7 @@
     function nearest() {
       var center = stage.scrollLeft + stage.clientWidth / 2, best = 0, bd = Infinity;
       for (var i = 0; i < slides.length; i++) {
-        var c = slides[i].offsetLeft - slides[0].offsetLeft + slides[i].clientWidth / 2;
+        var c = slides[i].offsetLeft + slides[i].clientWidth / 2;
         var d = Math.abs(c - center);
         if (d < bd) { bd = d; best = i; }
       }
