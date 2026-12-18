@@ -8,13 +8,14 @@
         background:rgba(255,255,255,0.001);border:0;padding:0}
 </style></head>
 <body>
-<div id="clip"><iframe id="f" src="https://netgamer.github.io/dragon-survivor/landing/index.html" scrolling="no" title="frame"></iframe></div>
+<div id="clip"><iframe id="f" scrolling="no" title="frame"></iframe></div>
 <button id="next" type="button" aria-label="next slice"></button>
 <script>
 (function () {
   var q = new URLSearchParams(location.search);
   var W = parseInt(q.get("w") || "1920", 10);
   var f = document.getElementById("f");
+  f.src = "https://netgamer.github.io/dragon-survivor/landing/index.html?cb=" + (q.get("cb") || "0");
   f.style.width = W + "px";
   f.style.marginLeft = Math.max(0, Math.round((window.innerWidth - W) / 2)) + "px";
   var off = 0, V = window.innerHeight;

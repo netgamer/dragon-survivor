@@ -143,8 +143,10 @@
          box-shadow:0 6px 0 rgba(24,8,54,.45), 0 20px 34px rgba(12,4,30,.35), inset 0 1px 0 #fff;
          transition:transform .16s ease, box-shadow .16s ease}
   .fcard:hover{transform:translateY(-4px); box-shadow:0 10px 0 rgba(24,8,54,.45), 0 26px 40px rgba(12,4,30,.42)}
-  .fcard .art{width:84px; height:84px; border-radius:18px; object-fit:cover; margin-bottom:14px;
-              border:3px solid #fff; box-shadow:0 6px 14px rgba(40,16,80,.28); background:#2a1150}
+  .fcard .ico{display:grid; place-items:center; width:58px; height:58px; border-radius:17px; margin-bottom:14px;
+              background:linear-gradient(160deg,#8a5bff,#4a1fb5 70%);
+              box-shadow:0 6px 16px rgba(74,31,181,.42), inset 0 1px 0 rgba(255,255,255,.45), 0 0 0 3px #fff}
+  .fcard .ico svg{width:30px; height:30px; fill:none; stroke:#fff; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round}
   .fcard h3{margin:0 0 7px; font-size:17px; font-weight:900; letter-spacing:-.03em; color:#2a1150}
   .fcard p{margin:0; font-size:13.5px; line-height:1.62; color:var(--ink-dark-2); font-weight:600}
   .fcard .num{position:absolute; top:16px; right:18px; font-size:12px; font-weight:900; color:#c8b5e8}
@@ -255,11 +257,12 @@
   .final{position:relative; overflow:hidden; border-radius:30px; padding:56px 40px; isolation:isolate;
          background:linear-gradient(180deg,#39106e,#1d0846); border:1px solid rgba(255,255,255,.18);
          box-shadow:0 30px 70px rgba(0,0,0,.55)}
-  .final::before{content:""; position:absolute; inset:0; z-index:-1;
-    background:url(img/keyart-dragon.webp) right -30px top -40px/62% auto no-repeat, 
-               radial-gradient(60% 90% at 0% 50%, rgba(122,74,255,.55), transparent 70%)}
-  .final::after{content:""; position:absolute; inset:0; z-index:-1;
-    background:linear-gradient(90deg, rgba(29,8,70,.96) 26%, rgba(29,8,70,.65) 58%, rgba(29,8,70,.15) 100%)}
+  .final-art{position:absolute; right:-6%; bottom:-12%; height:124%; width:auto; z-index:0;
+    -webkit-mask-image:linear-gradient(90deg, transparent 0%, #000 32%);
+    mask-image:linear-gradient(90deg, transparent 0%, #000 32%); pointer-events:none}
+  .final > *:not(.final-art){position:relative; z-index:1}
+  .final::after{content:""; position:absolute; inset:0; z-index:0; pointer-events:none;
+    background:linear-gradient(90deg, rgba(29,8,70,.94) 20%, rgba(29,8,70,.55) 52%, rgba(29,8,70,0) 82%)}
   .final h2{margin:0 0 10px; max-width:16em; font-size:clamp(24px,3vw,36px)}
   .final p{margin:0 0 24px; color:#d6cbf0; font-size:15px; font-weight:600; line-height:1.6}
   .final .cta-row{margin-top:0}
@@ -307,9 +310,8 @@
     .split{grid-template-columns:1fr}
     .stores-grid{grid-template-columns:1fr}
     .final{padding:40px 22px}
-    .final::before{background:url(img/keyart-dragon.webp) right -40px top -30px/95% auto no-repeat,
-                   radial-gradient(70% 90% at 30% 50%, rgba(122,74,255,.5), transparent 70%)}
-    .final::after{background:linear-gradient(180deg, rgba(29,8,70,.72) 0%, rgba(29,8,70,.94) 55%)}
+    .final-art{height:96%; right:-24%; bottom:-6%}
+    .final::after{background:linear-gradient(180deg, rgba(29,8,70,.55) 0%, rgba(29,8,70,.94) 62%)}
   }
   @media (max-width: 620px){
     .wrap{padding:0 16px}
@@ -403,37 +405,37 @@
       </div>
       <div class="fcards">
         <article class="fcard">
-          <img class="art" src="img/feat-egg.webp" width="84" height="84" alt="알 뽑기 화면의 하얀 알" loading="lazy" />
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2c3.6 0 6.4 4.6 6.4 9.2 0 3.9-2.9 6.6-6.4 6.6s-6.4-2.7-6.4-6.6c0-4.6 2.8-9.2 6.4-9.2Z"/><path d="M9.3 8.4c-1 1.5-1.6 3-1.6 4.4"/></svg></span>
           <span class="num">01</span>
           <h3>8종의 알 뽑기</h3>
           <p>젬으로 알을 뽑아 첫 드래곤을 부화시킵니다. 일반 76% · 희귀 19% · 영웅 4.6% · 전설 0.4%.</p>
         </article>
         <article class="fcard">
-          <img class="art" src="img/feat-dragon.webp" width="84" height="84" alt="다이아 드래곤 머리" loading="lazy" />
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.6" height="7.6" rx="2.2"/><rect x="13.4" y="3" width="7.6" height="7.6" rx="2.2"/><rect x="3" y="13.4" width="7.6" height="7.6" rx="2.2"/><circle cx="17.2" cy="17.2" r="3.9"/></svg></span>
           <span class="num">02</span>
           <h3>6파츠 드래곤</h3>
           <p>날개는 공격속도, 눈은 치명타, 뿔은 스킬 피해, 장식은 골드. 조합에 따라 3D 전장의 모습까지 달라집니다.</p>
         </article>
         <article class="fcard">
-          <img class="art" src="img/feat-dungeon.webp" width="84" height="84" alt="얼음 던전 전투 화면" loading="lazy" />
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.2 8.6 3.6l6.8 2.6L21 3.6v14.2l-5.6 2.6-6.8-2.6L3 20.4V6.2Z"/><path d="M8.6 3.6v14.2"/><path d="M15.4 6.2v14.2"/></svg></span>
           <span class="num">03</span>
           <h3>6대 던전</h3>
           <p>30레벨마다 숲속 · 돌산 · 강철 · 얼음 · 지하 금광 · 불의 던전으로 배경과 몬스터가 바뀝니다.</p>
         </article>
         <article class="fcard">
-          <img class="art" src="img/feat-boss.webp" width="84" height="84" alt="여러 보스가 동시에 등장한 전투 화면" loading="lazy" />
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 18.6h17.2"/><path d="M5 18.6 3.4 7.4l5.2 3.5L12 4.4l3.4 6.5 5.2-3.5L19 18.6"/></svg></span>
           <span class="num">04</span>
           <h3>보스 14종</h3>
           <p>보스마다 3가지 공격 패턴. 바닥의 공격 경고를 보고 피하는 것이 진행의 절반입니다.</p>
         </article>
         <article class="fcard">
-          <img class="art" src="img/feat-upgrade.webp" width="84" height="84" alt="드래곤별 강화 화면의 드래곤 목록" loading="lazy" />
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.6"/><path d="m6.8 10.8 5.2-5.2 5.2 5.2"/><path d="M4.6 21h14.8"/></svg></span>
           <span class="num">05</span>
           <h3>드래곤별 영구 강화</h3>
           <p>공격력 · 공격속도 · 체력 강화가 드래곤마다 따로 쌓입니다. 키우고 싶은 드래곤에 골드를 몰아 주세요.</p>
         </article>
         <article class="fcard">
-          <img class="art" src="img/feat-free.webp" width="84" height="84" alt="드래곤 서바이버 앱 아이콘" loading="lazy" />
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 5 5.9v5.3c0 4.2 2.9 7 7 8.6 4.1-1.6 7-4.4 7-8.6V5.9Z"/><path d="m8.9 11.5 2.2 2.2 4-4.6"/></svg></span>
           <span class="num">06</span>
           <h3>광고 없음 · 무료</h3>
           <p>Android 스토어 앱은 광고도 인앱 결제도 없습니다. 설치는 무료, 젬은 플레이 보상으로 모읍니다.</p>
@@ -645,6 +647,7 @@
   <!-- ── 하단 CTA 배너 ─────────────────────────── -->
   <section class="final-wrap wrap reveal">
     <div class="final">
+      <img class="final-art" src="img/keyart-dragon.webp" alt="" width="360" height="540" />
       <span class="eyebrow">Now</span>
       <h2>지금 한 판, 그다음은 손안에서</h2>
       <p>브라우저에서 먼저 해 보고, 마음에 들면 Android에 무료로 설치하세요.</p>
