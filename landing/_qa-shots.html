@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8" /><title>QA slices</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#050208}
+  #clip{position:fixed;inset:0;overflow:hidden}
+  #f{display:block;border:0;background:#0a0517;transform:translateY(0)}
+  #next{position:fixed;top:0;right:0;width:90px;height:90px;z-index:99;cursor:pointer;
+        background:rgba(255,255,255,0.001);border:0;padding:0}
+</style></head>
+<body>
+<div id="clip"><iframe id="f" src="index.html" scrolling="no" title="frame"></iframe></div>
+<button id="next" type="button" aria-label="next slice"></button>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var W = parseInt(q.get("w") || "1920", 10);
+  var f = document.getElementById("f");
+  var clip = document.getElementById("clip");
+  f.style.width = W + "px";
+  f.style.marginLeft = Math.max(0, Math.round((window.innerWidth - W) / 2)) + "px";
+  var off = 0, V = window.innerHeight;
+  window.__info = { h: 0, v: V, off: 0, w: W };
+  function measure() {
+    try {
+      var d = f.contentDocument.documentElement;
+      window.__info.h = d.scrollHeight;
+      f.style.height = d.scrollHeight + "px";
+    } catch (e) {}
+  }
+  function setOff(v) {
+    off = v; window.__info.off = v;
+    f.style.transform = "translateY(" + (-v) + "px)";
+  }
+  document.getElementById("next").addEventListener("click", function () {
+    if (off + V >= window.__info.h + V) { setOff(off); return; }
+    setOff(Math.min(off + V, window.__info.h));
+  });
+  f.addEventListener("load", function () { measure(); setTimeout(measure, 600); setTimeout(measure, 1500); setTimeout(measure, 2600); });
+  window.addEventListener("resize", function () { V = window.innerHeight; window.__info.v = V; });
+})();
+</script>
+</body></html>
