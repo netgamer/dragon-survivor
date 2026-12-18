@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8" /><title>QA slices v2</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#050208}
+  #f{display:block;border:0;background:#0a0517}
+  #next{position:fixed;top:0;right:0;width:90px;height:90px;z-index:99;cursor:pointer;
+        background:rgba(255,255,255,0.001);border:0;padding:0}
+</style></head>
+<body>
+<iframe id="f" scrolling="no" title="frame"></iframe>
+<button id="next" type="button" aria-label="next slice"></button>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var W = parseInt(q.get("w") || "1920", 10);
+  var H = parseInt(q.get("h") || String(window.innerHeight), 10);
+  var f = document.getElementById("f");
+  f.style.width = W + "px";
+  f.style.height = H + "px";
+  f.style.marginLeft = Math.max(0, Math.round((window.innerWidth - W) / 2)) + "px";
+  f.src = "https://netgamer.github.io/dragon-survivor/landing/index.html?cb=" + (q.get("cb") || "0");
+  var off = 0;
+  window.__info = { h: 0, v: H, off: 0, w: W, n: 0, ready: false };
+
+  function prep() {
+    try {
+      var d = f.contentDocument;
+      if (!d || !d.head) return false;
+      if (!d.getElementById("qa-css")) {
+        var st = d.createElement("style");
+        st.id = "qa-css";
+        st.textContent = ".nav{position:static!important} .sticky{display:none!important} html{scroll-behavior:auto!important} *{animation:none!important} .reveal{opacity:1!important;transform:none!important}";
+        d.head.appendChild(st);
+      }
+      var imgs = d.images, i;
+      for (i = 0; i < imgs.length; i++) { imgs[i].loading = "eager"; imgs[i].removeAttribute("loading"); }
+      window.__info.h = d.documentElement.scrollHeight;
+      window.__info.n = Math.ceil(window.__info.h / H);
+      window.__info.ready = true;
+      return true;
+    } catch (e) { return false; }
+  }
+  function go(v) {
+    off = Math.max(0, v);
+    window.__info.off = off;
+    try { f.contentWindow.scrollTo(0, off); } catch (e) {}
+  }
+  document.getElementById("next").addEventListener("click", function () {
+    if (!window.__info.h) { prep(); return; }
+    if (off + H >= window.__info.h) return;
+    go(off + H);
+  });
+  f.addEventListener("load", function () { prep(); setTimeout(prep, 400); setTimeout(prep, 1000); });
+  var tries = 0;
+  var iv = setInterval(function () { if (prep() || ++tries > 60) clearInterval(iv); }, 250);
+})();
+</script>
+</body></html>
