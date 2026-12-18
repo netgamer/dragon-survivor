@@ -47,7 +47,13 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%89%3C/text%3E%3C/svg%3E"
     />
-    <script type="module" crossorigin src="./assets/index-BvZB_uuD.js"></script>
+    <link rel="preload" as="image" href="./parts/body/spotted.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="./parts/bg/ivory.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="./parts/wings/storm.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="./parts/acc/ivory.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="./parts/horns/moss.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="./parts/eyes/ivory.webp" fetchpriority="high" />
+    <script type="module" crossorigin src="./assets/index-BvZB_uuD.js" fetchpriority="high"></script>
     <link rel="stylesheet" crossorigin href="./assets/style-BfhUbSGV.css">
   </head>
   <body>
@@ -319,7 +325,7 @@
         <div class="hatch-stage" id="hatchStage">
           <div class="egg-wrap" id="eggWrap" role="button" tabindex="0" aria-label="알 부화시키기">
             <div class="egg-glow" aria-hidden="true"></div>
-            <img id="hatchEggImg" alt="부화를 기다리는 알" draggable="false" />
+            <img id="hatchEggImg" alt="부화를 기다리는 알" width="190" height="228" draggable="false" decoding="async" />
             <svg class="egg-cracks" viewBox="0 0 200 240" aria-hidden="true">
               <path class="crack c1" d="M100 18 L86 62 L106 84 L88 122" />
               <path class="crack c2" d="M100 18 L118 58 L98 92 L118 126" />

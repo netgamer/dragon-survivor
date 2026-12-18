@@ -14,7 +14,8 @@
 <link rel="canonical" href="https://netgamer.github.io/dragon-survivor/landing/" />
 <meta property="og:locale" content="ko_KR" />
 <link rel="icon" href="img/logo.webp" />
-<link rel="preload" as="image" href="img/keyart.webp" />
+<link rel="preload" as="image" href="img/keyart.webp" media="(min-width: 981px)" fetchpriority="high" />
+<link rel="preload" as="image" href="img/keyart-mobile.webp" media="(max-width: 980px)" fetchpriority="high" />
 
 <!-- Google Analytics 4 — 랜딩 페이지 전용 태그(게임 앱·앱인토스 번들에는 넣지 않는다) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-D2D4ZETDX8"></script>
@@ -84,6 +85,7 @@
         min-height:clamp(540px, 84vh, 780px); display:flex; align-items:center; padding:56px 0 64px}
   .hero-bg{position:absolute; inset:0; z-index:-2;
            background:url(img/keyart.webp) 62% 42%/cover no-repeat}
+  @media (max-width: 980px){.hero-bg{background-image:url(img/keyart-mobile.webp)}}
   .hero-bg::after{content:""; position:absolute; inset:0;
     background:
       linear-gradient(90deg, rgba(10,5,23,.94) 0%, rgba(10,5,23,.80) 32%, rgba(10,5,23,.28) 58%, rgba(10,5,23,.10) 78%),
@@ -344,7 +346,7 @@
 
 <header class="nav">
   <div class="wrap inner">
-    <a class="brand" href="#top"><img src="img/logo.webp" alt="" width="34" height="34" /> 드래곤 서바이버</a>
+    <a class="brand" href="#top"><img src="img/logo.webp" alt="" width="34" height="34" decoding="async" /> 드래곤 서바이버</a>
     <nav class="links" aria-label="페이지 이동">
       <a href="#features">특징</a>
       <a href="#preview">플레이 화면</a>
@@ -390,7 +392,7 @@
 
         <div class="hero-side">
           <div class="hero-shot">
-            <img src="img/hero-battle.webp" width="720" height="1280" alt="드래곤 서바이버 인게임 전투 — 마법진과 보스 체력바가 보이는 실제 플레이 화면" fetchpriority="high" />
+            <img src="img/hero-battle.webp" width="720" height="1280" alt="드래곤 서바이버 인게임 전투 — 마법진과 보스 체력바가 보이는 실제 플레이 화면" fetchpriority="high" decoding="async" />
             <span class="tag">실제 플레이 화면</span>
           </div>
         </div>
@@ -460,27 +462,27 @@
         <button class="pnav prev" type="button" aria-label="이전 화면">‹</button>
         <div class="pstage" id="pstage" tabindex="0" role="group" aria-roledescription="캐러셀" aria-label="인게임 스크린샷 모음">
           <figure class="pslide">
-            <div class="device"><img src="img/hero-battle.webp" width="720" height="1280" alt="6대 던전 전투 — 마법진을 두른 드래곤과 보스 체력바" loading="lazy" /></div>
+            <div class="device"><img src="img/hero-battle.webp" width="720" height="1280" alt="6대 던전 전투 — 마법진을 두른 드래곤과 보스 체력바" loading="lazy" decoding="async" /></div>
             <figcaption>6대 던전 전투<span>마법진 스킬과 보스 체력바 · 보스 2종 동시 등장</span></figcaption>
           </figure>
           <figure class="pslide">
-            <div class="device"><img src="img/play-battle.webp" width="760" height="1351" alt="불 마법진 스킬을 쓰는 전투 화면" loading="lazy" /></div>
+            <div class="device"><img src="img/play-battle.webp" width="760" height="1351" alt="불 마법진 스킬을 쓰는 전투 화면" loading="lazy" decoding="async" /></div>
             <figcaption>전투 · 레벨업 스킬<span>작열의 오라 Lv.4 · 광역 피해 40</span></figcaption>
           </figure>
           <figure class="pslide">
-            <div class="device"><img src="img/play-home.webp" width="760" height="1351" alt="홈 화면 — 출격 드래곤과 능력치" loading="lazy" /></div>
+            <div class="device"><img src="img/play-home.webp" width="760" height="1351" alt="홈 화면 — 출격 드래곤과 능력치" loading="lazy" decoding="async" /></div>
             <figcaption>홈 · 출격 드래곤<span>공격력 · 공격속도 · 체력 · 치명타 · 자석</span></figcaption>
           </figure>
           <figure class="pslide">
-            <div class="device"><img src="img/play-gacha.webp" width="760" height="1351" alt="알 뽑기 화면 — 8종의 알" loading="lazy" /></div>
+            <div class="device"><img src="img/play-gacha.webp" width="760" height="1351" alt="알 뽑기 화면 — 8종의 알" loading="lazy" decoding="async" /></div>
             <figcaption>알 뽑기 · 8종의 알<span>1회 뽑기 · 5연속 뽑기</span></figcaption>
           </figure>
           <figure class="pslide">
-            <div class="device"><img src="img/play-upgrade.webp" width="760" height="1351" alt="드래곤별 강화 화면" loading="lazy" /></div>
+            <div class="device"><img src="img/play-upgrade.webp" width="760" height="1351" alt="드래곤별 강화 화면" loading="lazy" decoding="async" /></div>
             <figcaption>드래곤별 강화<span>공격력 · 공격속도 · 최대 체력에 골드 투자</span></figcaption>
           </figure>
           <figure class="pslide">
-            <div class="device"><img src="img/play-dex.webp" width="760" height="1351" alt="드래곤 도감 화면" loading="lazy" /></div>
+            <div class="device"><img src="img/play-dex.webp" width="760" height="1351" alt="드래곤 도감 화면" loading="lazy" decoding="async" /></div>
             <figcaption>드래곤 도감<span>부화 6마리 · 6파츠 조합 · 80% 속성 친화</span></figcaption>
           </figure>
         </div>
@@ -509,32 +511,32 @@
 
       <div class="dgrid">
         <div class="dtile">
-          <img src="img/dungeon-forest.webp" width="360" height="640" alt="숲속 던전 인게임 화면" loading="lazy" />
+          <img src="img/dungeon-forest.webp" width="360" height="640" alt="숲속 던전 인게임 화면" loading="lazy" decoding="async" />
           <div class="veil"></div>
           <div class="meta"><b>숲속</b><span>Lv 1–30</span><em>고블린 대왕</em></div>
         </div>
         <div class="dtile">
-          <img src="img/dungeon-stone.webp" width="360" height="640" alt="돌산의 던전 인게임 화면" loading="lazy" />
+          <img src="img/dungeon-stone.webp" width="360" height="640" alt="돌산의 던전 인게임 화면" loading="lazy" decoding="async" />
           <div class="veil"></div>
           <div class="meta"><b>돌산</b><span>Lv 31–60</span><em>바위 거신</em></div>
         </div>
         <div class="dtile">
-          <img src="img/dungeon-steel.webp" width="360" height="640" alt="강철의 던전 인게임 화면" loading="lazy" />
+          <img src="img/dungeon-steel.webp" width="360" height="640" alt="강철의 던전 인게임 화면" loading="lazy" decoding="async" />
           <div class="veil"></div>
           <div class="meta"><b>강철</b><span>Lv 61–90</span><em>강철 타이탄</em></div>
         </div>
         <div class="dtile">
-          <img src="img/dungeon-ice.webp" width="360" height="640" alt="얼음 던전 인게임 화면" loading="lazy" />
+          <img src="img/dungeon-ice.webp" width="360" height="640" alt="얼음 던전 인게임 화면" loading="lazy" decoding="async" />
           <div class="veil"></div>
           <div class="meta"><b>얼음</b><span>Lv 91–120</span><em>서리 리치</em></div>
         </div>
         <div class="dtile">
-          <img src="img/dungeon-gold.webp" width="360" height="640" alt="지하 금광 동굴 인게임 화면" loading="lazy" />
+          <img src="img/dungeon-gold.webp" width="360" height="640" alt="지하 금광 동굴 인게임 화면" loading="lazy" decoding="async" />
           <div class="veil"></div>
           <div class="meta"><b>지하 금광</b><span>Lv 121–150</span><em>황금 골렘 킹</em></div>
         </div>
         <div class="dtile">
-          <img src="img/dungeon-fire.webp" width="360" height="640" alt="불의 던전 인게임 화면" loading="lazy" />
+          <img src="img/dungeon-fire.webp" width="360" height="640" alt="불의 던전 인게임 화면" loading="lazy" decoding="async" />
           <div class="veil"></div>
           <div class="meta"><b>불</b><span>Lv 151–180</span><em>용암 군주</em></div>
         </div>
@@ -650,7 +652,7 @@
   <!-- ── 하단 CTA 배너 ─────────────────────────── -->
   <section class="final-wrap wrap reveal">
     <div class="final">
-      <img class="final-art" src="img/keyart-dragon.webp" alt="" width="360" height="540" />
+      <img class="final-art" src="img/keyart-dragon.webp" alt="" width="360" height="540" loading="lazy" decoding="async" />
       <span class="eyebrow">Now</span>
       <h2>지금 한 판, 그다음은 손안에서</h2>
       <p>브라우저에서 먼저 해 보고, 마음에 들면 Android에 무료로 설치하세요.</p>
@@ -672,7 +674,7 @@
 <footer>
   <div class="wrap row">
     <div>
-      <strong><img src="img/logo.webp" alt="" width="26" height="26" /> 드래곤 서바이버</strong>
+      <strong><img src="img/logo.webp" alt="" width="26" height="26" loading="lazy" decoding="async" /> 드래곤 서바이버</strong>
       알을 깨서 드래곤을 만들고 몰려오는 몬스터를 베어내는 뱀서라이크.<br />
       이 페이지의 스토어 문구는 Android 배포 빌드 기준입니다.
     </div>
