@@ -681,7 +681,9 @@
       <a href="https://netgamer.github.io/dragon-survivor-blog/?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener" data-cta="blog" data-placement="footer">제작 일지</a> ·
       <a href="https://play.google.com/store/apps/details?id=com.netgamer.dragonsurvivor&amp;referrer=utm_source%3Dweb_landing%26utm_medium%3Dbanner%26utm_campaign%3Ddragon_survivor" target="_blank" rel="noopener" data-cta="store" data-placement="footer">Google Play</a> ·
       <a href="https://m.onestore.co.kr/v2/ko-kr/app/0001014048?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener" data-cta="onestore" data-placement="footer">원스토어</a> ·
-      <a href="https://toss.im/apps-in-toss?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener" data-cta="toss_info" data-placement="footer">앱인토스 안내</a><br />
+      <a href="https://toss.im/apps-in-toss?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener" data-cta="toss_info" data-placement="footer">앱인토스 안내</a> ·
+      <a href="https://netgamer.github.io/wzd-hub/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=wzd_hub" target="_blank" rel="noopener" data-cta="hub" data-placement="footer">WZD 허브</a> ·
+      <a href="https://netgamer.github.io/egg-gacha/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=egg_gacha" target="_blank" rel="noopener" data-cta="egg" data-placement="footer">신비한 알 뽑기</a><br />
       © 2026 드래곤 서바이버
     </div>
   </div>
@@ -699,7 +701,24 @@
 (function () {
   "use strict";
   // GA4 속성 G-D2D4ZETDX8 — 랜딩 페이지 전용(게임 앱·앱인토스 번들에는 넣지 않는다)
-  var UTM = { source: "web_landing", medium: "banner", campaign: "dragon_survivor" };
+  // 유입 경로: URL 의 utm_* 를 우선 쓰고, 없으면 referrer 로 판별한다(직접 유입은 (direct)).
+  // (기존에는 {web_landing/banner/<campaign>} 하드코딩이라 직접·허브 유입도 같은 캠페인으로 기록됐다)
+  var UTM = (function () {
+    try {
+      var q = new URLSearchParams(location.search);
+      var ref = document.referrer || "";
+      var host = "";
+      if (ref) { try { host = new URL(ref).hostname; } catch (e) { host = ""; } }
+      var ext = host && host !== location.hostname;
+      return {
+        source: q.get("utm_source") || (ext ? host : "(direct)"),
+        medium: q.get("utm_medium") || (ext ? "referral" : "(none)"),
+        campaign: q.get("utm_campaign") || "(not_set)"
+      };
+    } catch (e) {
+      return { source: "(direct)", medium: "(none)", campaign: "(not_set)" };
+    }
+  })();
   var LANDING_VERSION = "v3-2026-12-18";
 
   function deviceType() {
