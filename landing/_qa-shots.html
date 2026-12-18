@@ -3,40 +3,38 @@
 <style>
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#050208}
   #clip{position:fixed;inset:0;overflow:hidden}
-  #f{display:block;border:0;background:#0a0517;transform:translateY(0)}
+  #f{display:block;border:0;background:#0a0517;height:14000px;transform:translateY(0)}
   #next{position:fixed;top:0;right:0;width:90px;height:90px;z-index:99;cursor:pointer;
         background:rgba(255,255,255,0.001);border:0;padding:0}
 </style></head>
 <body>
-<div id="clip"><iframe id="f" src="index.html" scrolling="no" title="frame"></iframe></div>
+<div id="clip"><iframe id="f" src="https://netgamer.github.io/dragon-survivor/landing/index.html" scrolling="no" title="frame"></iframe></div>
 <button id="next" type="button" aria-label="next slice"></button>
 <script>
 (function () {
   var q = new URLSearchParams(location.search);
   var W = parseInt(q.get("w") || "1920", 10);
   var f = document.getElementById("f");
-  var clip = document.getElementById("clip");
   f.style.width = W + "px";
   f.style.marginLeft = Math.max(0, Math.round((window.innerWidth - W) / 2)) + "px";
   var off = 0, V = window.innerHeight;
-  window.__info = { h: 0, v: V, off: 0, w: W };
+  window.__info = { h: 0, v: V, off: 0, w: W, n: 0 };
   function measure() {
     try {
-      var d = f.contentDocument.documentElement;
-      window.__info.h = d.scrollHeight;
-      f.style.height = d.scrollHeight + "px";
+      var d = f.contentDocument;
+      var h = d.documentElement.scrollHeight;
+      if (h > 1200) { window.__info.h = h; window.__info.n = Math.ceil(h / V); }
     } catch (e) {}
   }
-  function setOff(v) {
-    off = v; window.__info.off = v;
-    f.style.transform = "translateY(" + (-v) + "px)";
-  }
+  function setOff(v) { off = v; window.__info.off = v; f.style.transform = "translateY(" + (-v) + "px)"; }
   document.getElementById("next").addEventListener("click", function () {
-    if (off + V >= window.__info.h + V) { setOff(off); return; }
-    setOff(Math.min(off + V, window.__info.h));
+    var h = window.__info.h || 0;
+    if (!h || off + V >= h) { setOff(off); return; }
+    setOff(Math.min(off + V, h));
   });
-  f.addEventListener("load", function () { measure(); setTimeout(measure, 600); setTimeout(measure, 1500); setTimeout(measure, 2600); });
-  window.addEventListener("resize", function () { V = window.innerHeight; window.__info.v = V; });
+  f.addEventListener("load", function () { measure(); });
+  var tries = 0;
+  var iv = setInterval(function () { measure(); if (window.__info.h || ++tries > 40) clearInterval(iv); }, 250);
 })();
 </script>
 </body></html>
