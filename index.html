@@ -47,6 +47,12 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%89%3C/text%3E%3C/svg%3E"
     />
+    <link rel="preload" as="image" href="/parts/body/spotted.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/parts/bg/ivory.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/parts/wings/storm.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/parts/acc/ivory.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/parts/horns/moss.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/parts/eyes/ivory.webp" fetchpriority="high" />
   </head>
   <body>
     <div id="app">
@@ -117,6 +123,8 @@
             <a href="https://netgamer.github.io/dragon-survivor-blog/?utm_source=game_web&amp;utm_medium=home_link&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">📖 제작 일지</a>
             <a href="https://m.onestore.co.kr/v2/ko-kr/app/0001014048?utm_source=game_web&amp;utm_medium=home_link&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">🛒 원스토어</a>
             <a href="https://toss.im/apps-in-toss?utm_source=game_web&amp;utm_medium=home_link&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">🎮 앱인토스</a>
+            <a href="https://netgamer.github.io/wzd-hub/?utm_source=game_web&amp;utm_medium=referral&amp;utm_campaign=wzd_hub" target="_blank" rel="noopener">🏠 허브</a>
+            <a href="https://netgamer.github.io/egg-gacha/?utm_source=game_web&amp;utm_medium=referral&amp;utm_campaign=egg_gacha" target="_blank" rel="noopener">🥚 알뽑기</a>
           </nav>
         </section>
 
@@ -315,7 +323,7 @@
         <div class="hatch-stage" id="hatchStage">
           <div class="egg-wrap" id="eggWrap" role="button" tabindex="0" aria-label="알 부화시키기">
             <div class="egg-glow" aria-hidden="true"></div>
-            <img id="hatchEggImg" alt="부화를 기다리는 알" draggable="false" />
+            <img id="hatchEggImg" alt="부화를 기다리는 알" width="190" height="228" draggable="false" decoding="async" />
             <svg class="egg-cracks" viewBox="0 0 200 240" aria-hidden="true">
               <path class="crack c1" d="M100 18 L86 62 L106 84 L88 122" />
               <path class="crack c2" d="M100 18 L118 58 L98 92 L118 126" />
@@ -355,7 +363,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/main.js" fetchpriority="high"></script>
 
 <style>
   /* 웹(github.io)에서만 노출 — 앱(Capacitor·앱인토스) 안에서는 hidden 유지 */
