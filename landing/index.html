@@ -318,7 +318,21 @@
   @media (max-width: 620px){
     .wrap{padding:0 16px}
     .band{padding:56px 0 60px}
-    .hero h1{font-size:clamp(40px,11vw,58px)}
+    /* 모바일 첫 화면 — 키아트·여백을 줄여 핵심 가치·주 CTA 를 스크롤 없이 보여 준다 */
+    .hero{padding:12px 0 0}
+    .hero .grid{gap:10px}
+    .hero-shot{width:min(168px,46vw); padding:7px; border-radius:22px; transform:rotate(-1.5deg)}
+    .hero-shot img{border-radius:16px}
+    .hero-shot .tag{bottom:-11px; padding:5px 11px; font-size:11px}
+    .hero .badge{font-size:11.5px; padding:6px 11px; gap:6px}
+    .hero h1{font-size:clamp(38px,10.6vw,52px); margin-top:10px}
+    .hero .lede{margin-top:10px; font-size:14.5px; line-height:1.55}
+    .cta-row{margin-top:14px; gap:8px}
+    .btn-lg{min-height:50px; padding:0 18px; font-size:15px; border-radius:16px}
+    .hero .trust{margin-top:2px; gap:6px}
+    .hero .chip:nth-child(4){display:none}
+    .sticky .btn{min-height:46px; padding:0 16px; font-size:15px; border-radius:14px}
+    .sticky small{margin-top:4px}
     .fcards{grid-template-columns:1fr; gap:12px}
     .fcard{display:grid; grid-template-columns:66px minmax(0,1fr); gap:2px 14px; align-items:start; padding:16px}
     .fcard .ico{grid-row:1 / span 2; width:66px; height:66px; margin:0; border-radius:19px}
@@ -721,7 +735,7 @@
       return { source: "(direct)", medium: "(none)", campaign: "(not_set)" };
     }
   })();
-  var LANDING_VERSION = "v3-2026-12-18";
+  var LANDING_VERSION = "v3.1-2026-12-19";
 
   function deviceType() {
     var w = window.innerWidth || 0;
