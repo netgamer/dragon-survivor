@@ -1139,7 +1139,12 @@ export class Arena {
     const lv = this.stats.skillLevel;
     // the whole cast is graded: Lv.1 is plain, growth/awakening add layers
     const fxStage = skillFxStage(lv, this.stats.evolved);
-    const bloom = [0.18, 0.45, 0.8, 1][fxStage];
+    // screen-edge bloom: frost stretches the whole screen, so its pulse is
+    // kept low — a bright cyan 26% edge flash every 0.5s stacked on top of the
+    // seal read as the screen being covered white
+    const bloom = s.kind === 'blizzard'
+      ? [0.08, 0.2, 0.34, 0.46][fxStage]
+      : [0.18, 0.45, 0.8, 1][fxStage];
     const fxOpts = { radius, level: lv, evolved: this.stats.evolved, stage: fxStage };
     this.skillCasts = (this.skillCasts || 0) + 1;
     this.skillFlash = { t: 0, dur: fxStage === 0 ? 0.2 : 0.32, color, power: bloom }; // screen-edge bloom
@@ -1158,12 +1163,15 @@ export class Arena {
         break;
       }
       case 'blizzard': {
-        this.spawnRing(hx, hz, 0x8fe6ff, 0.6, radius * 0.96, 0.35);
+        // saturated ice-blue ring / sparks instead of near-white cyan, and a
+        // single shortened frost patch (see SkillFX.decal) so repeated casts
+        // do not paint the whole field white
+        this.spawnRing(hx, hz, 0x3fb4ff, 0.55, radius * 0.92, 0.35);
         const dmg = atk * s.mult * mult;
         this.damageArea(hx, hz, radius, dmg, { slow: s.slow + 0.03 * (lv - 1) });
-        this.burst(hx, hz, 1.0, 0x8fe6ff, 12 + lv * 2);
+        this.burst(hx, hz, 0.85, 0x5cc8ff, 12 + lv * 2);
         this.skillfx?.cast('blizzard', hx, hz, fxOpts);
-        this.skillfx?.decal('frost', hx, hz, radius * 1.02, 2.4);
+        this.skillfx?.decal('frost', hx, hz, radius * 0.9, 1.6);
         break;
       }
       case 'chain': {
@@ -1683,11 +1691,14 @@ export class Arena {
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
 
-        // hit flash: white-hot core tinted by the element that struck it
+        // hit flash: white-hot core tinted by the element that struck it.
+        // Kept at 1.35× (was 2.6×): with a dozen bodies flashing at once the
+        // over-range instance colour clipped every hit to flat white, which was
+        // the other half of the horde white-out.
         if (e.flash > 0) {
           const f = Math.min(1, e.flash / 0.12);
           const t = tintFor(e.flashEl);
-          mesh.instanceColor.setXYZ(i, 1 + (t.r * 2.6 - 1) * f, 1 + (t.g * 2.6 - 1) * f, 1 + (t.b * 2.6 - 1) * f);
+          mesh.instanceColor.setXYZ(i, 1 + (t.r * 1.35 - 1) * f, 1 + (t.g * 1.35 - 1) * f, 1 + (t.b * 1.35 - 1) * f);
         } else {
           const v = e.elite ? 1.06 : 1;
           mesh.instanceColor.setXYZ(i, v, v, v);

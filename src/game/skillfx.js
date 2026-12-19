@@ -198,10 +198,15 @@ function makeRig(scene, geo, tex, pal, element) {
     rings.push(ring);
   }
 
-  const shards = new THREE.InstancedMesh(geo.shard, basicMat({ color: pal.hot }), SHARD_MAX);
+  const shards = new THREE.InstancedMesh(geo.shard, basicMat({ color: 0xffffff }), SHARD_MAX);
   shards.frustumCulled = false;
   shards.count = 0;
   shards.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // per-instance colour: the shards tint from their element colour and fade
+  // their brightness with the cast (the old near-white additive shards were the
+  // main white-out source when several casts overlapped)
+  shards.setColorAt(0, new THREE.Color(0xffffff));
+  if (shards.instanceColor) shards.instanceColor.setUsage(THREE.DynamicDrawUsage);
   group.add(shards);
 
   const core = new THREE.Mesh(geo.sphere, basicMat({ map: tex.dot, color: pal.hot }));
@@ -218,6 +223,7 @@ function makeRig(scene, geo, tex, pal, element) {
     kind: null, t: 0, dur: 0, radius: 2, power: 1, evolved: 0, stage: 0,
     shardCount: 0, ringCount: 0, circleCount: 0, seed: 0, x: 0, z: 0,
     spinA: 1, spinB: -1, grown: 0,
+    shardColor: new THREE.Color(0xffffff),
   };
 }
 
@@ -288,12 +294,26 @@ export class SkillFX {
     this.strikes = Array.from({ length: 6 }, () => makeStrike(scene, this.geo, this.tex, this.pal, element));
     this.decals = Array.from({ length: 8 }, () => makeDecal(scene, this.geo, this.tex, this.pal, element));
     this.cursor = 0;
+    this._shardColor = new THREE.Color();
   }
 
   /* ------------------------------------------------------------- casting -- */
 
   cast(kind, x, z, o = {}) {
-    const rig = this.rigs.find((r) => r.t >= r.dur) || this.rigs[this.cursor++ % this.rigs.length];
+    // 빙결의 회오리: one seal at a time. Its cooldown (0.5~0.84s) is shorter
+    // than the cast's own life (1.3~1.46s), so the old pool let 2~3 additive
+    // seals stack on the same spot and burn the centre of the screen to white.
+    // A new cast now takes over the live blizzard rig instead of stacking.
+    let rig = null;
+    if (kind === 'blizzard') {
+      rig = this.rigs.find((r) => r.kind === 'blizzard' && r.t < r.dur) || null;
+      if (rig) {
+        rig.t = rig.dur;
+        rig.group.visible = false;
+        rig.shards.count = 0;
+      }
+    }
+    rig = rig || this.rigs.find((r) => r.t >= r.dur) || this.rigs[this.cursor++ % this.rigs.length];
     this.resetRig(rig);
     this.casts++;
     rig.kind = kind;
@@ -320,7 +340,7 @@ export class SkillFX {
     rig.circleB.rotation.z = this.rnd() * TAU;
     rig.circleC.rotation.z = this.rnd() * TAU;
 
-    this.seedShards(rig, (anim.shards || 14) + lv * 3, anim);
+    this.seedShards(rig, (anim.shards || 14) + lv * (anim.shardLv ?? 3), anim);
     if (kind === 'chain') {
       // every chained target gets its own seal, stamped one after another so
       // the eye follows the jump order now that no arc is drawn between them
@@ -358,13 +378,17 @@ export class SkillFX {
 
   setPalette(rig) {
     const { main, hot } = this.pal;
+    const cool = rig.kind === 'blizzard';
     rig.glow.material.color.setHex(this.pal.ground);
-    rig.core.material.color.setHex(hot);
+    // frost keeps its saturated ice-blue instead of a near-white core: the
+    // near-white tint (pal.hot) clipped to pure white the moment two layers met
+    rig.core.material.color.setHex(cool ? main : hot);
     for (const r of rig.rings) r.material.color.setHex(main);
-    rig.shards.material.color.setHex(hot);
+    rig.shards.material.color.setHex(0xffffff);
+    rig.shardColor.setHex(cool ? main : hot);
     // the second sigil layer of an average cast is the same art, only cooler
-    rig.circleB.material.color.setHex(0xe6eefc);
-    rig.circleC.material.color.setHex(0xffd9a8);
+    rig.circleB.material.color.setHex(cool ? 0x86d2ff : 0xe6eefc);
+    rig.circleC.material.color.setHex(cool ? 0x9ad8ff : 0xffd9a8);
   }
 
   seedShards(rig, count, o) {
@@ -410,7 +434,14 @@ export class SkillFX {
     // Lv.1 casts leave no floor art at all; growth leaves a small, short one.
     const st = this.stage ?? 2;
     if (st < 1) return null;
-    const d = this.decals.find((v) => v.t >= v.life) || this.decals[this.cursor++ % this.decals.length];
+    // Frost keeps a single patch: a new cast refreshes the live frost decal
+    // rather than leaving a 2.4s one behind every 0.5s cast (4~5 additive
+    // sigils stacked to a solid white sheet).
+    let d = null;
+    if (kind === 'frost') {
+      d = this.decals.find((v) => v.kind === 'frost' && v.t < v.life) || null;
+    }
+    d = d || this.decals.find((v) => v.t >= v.life) || this.decals[this.cursor++ % this.decals.length];
     d.kind = kind;
     d.t = 0;
     d.life = st >= 2 ? life : life * 0.6;
@@ -425,7 +456,7 @@ export class SkillFX {
     d.mesh.visible = true;
     const tint =
       kind === 'poison' ? 0x9dff9a
-        : kind === 'frost' ? 0xd8f6ff
+        : kind === 'frost' ? 0x6fc8ff
           : kind === 'holy' ? 0xfff2dd
             : kind === 'shadow' ? 0xcfb0ff
               : kind === 'wind' ? 0xd8fff6
@@ -501,7 +532,8 @@ export class SkillFX {
       const k = d.t / d.life;
       const fade = Math.min(1, d.t / 0.15) * (1 - Math.pow(k, 3));
       d.mat.opacity =
-        0.34 * (d.dim ?? 1) * fade * (0.85 + Math.sin(this.time * (d.kind === 'poison' ? 6 : 3)) * 0.15);
+        0.34 * (d.dim ?? 1) * fade * (0.85 + Math.sin(this.time * (d.kind === 'poison' ? 6 : 3)) * 0.15) *
+        (d.kind === 'frost' ? 0.5 : 1);
       d.mesh.rotation.z += dt * d.spin;
     }
   }
@@ -572,10 +604,17 @@ export class SkillFX {
       dummy.rotation.set(s.tilt + this.time * s.spin, s.rot + this.time * s.spin * 0.7, 0);
       dummy.scale.setScalar(Math.max(0.0001, s.s * (0.55 + fade * 0.6)));
       dummy.updateMatrix();
-      r.shards.setMatrixAt(n++, dummy.matrix);
+      r.shards.setMatrixAt(n, dummy.matrix);
+      // brightness fades with the cast: a near-white additive shard that keeps
+      // full intensity until it vanishes reads as a white blob on a busy screen
+      const b = Math.pow(1 - p, 1.3);
+      this._shardColor.copy(r.shardColor).multiplyScalar(b);
+      r.shards.setColorAt(n, this._shardColor);
+      n++;
     }
     r.shards.count = n;
     r.shards.instanceMatrix.needsUpdate = true;
+    if (r.shards.instanceColor) r.shards.instanceColor.needsUpdate = true;
   }
 
   clear() {
@@ -718,31 +757,37 @@ const ANIM = {
     dur: 1.3,
     spinA: -0.45,
     spinB: 0.7,
-    shards: 20,
+    shards: 14,
+    shardLv: 2,
     speed: 6.2,
     up: 2.6,
     spread: 0.35,
-    scale: 1.35,
+    scale: 0.95,
     fn(fx, r, p, dt) {
       const R = r.radius;
       const A = Math.min(R, 3.9);
       const rise = Math.min(1, p / 0.14);
-      const fade = Math.pow(1 - p, 1.0);
+      // gentler falloff than the linear default: the sealed ring stays legible
+      // through its whole life without ever getting stacked
+      const fade = Math.pow(1 - p, 0.85);
       const pulse = 1 + 0.03 * Math.sin(r.seed + fx.time * 4);
-      paintCircle(r.circleA, A * (0.55 + 0.40 * easeOut(p)) * pulse, 0.9 * rise * fade, r.spinA, dt);
-      paintCircle(r.circleB, A * (0.36 + 0.26 * easeOut(p)) * pulse, 0.5 * rise * fade, r.spinB, dt);
-      paintCircle(r.circleC, A * (0.62 + 0.42 * easeOut(p)), 0.45 * rise * fade, 0.9, dt);
-      r.glow.material.opacity = 0.22 * rise * fade;
-      r.glow.scale.setScalar(A * 2.5);
+      // Additive budget for frost (keeps the seal legible instead of burning
+      // to white when the cast overlaps itself or the screen-edge flash):
+      //   seal 0.68 + echo 0.20 + ring overlay 0.16, wash 0.08
+      paintCircle(r.circleA, A * (0.55 + 0.40 * easeOut(p)) * pulse, 0.68 * rise * fade, r.spinA, dt);
+      paintCircle(r.circleB, A * (0.36 + 0.26 * easeOut(p)) * pulse, 0.2 * rise * fade, r.spinB, dt);
+      paintCircle(r.circleC, A * (0.62 + 0.42 * easeOut(p)), 0.16 * rise * fade, 0.9, dt);
+      r.glow.material.opacity = 0.08 * rise * fade;
+      r.glow.scale.setScalar(A * 2.2);
       for (let i = 0; i < r.ringCount; i++) {
         const kk = clamp((p - i * 0.14) / 0.86, 0, 1);
-        r.rings[i].material.opacity = 0.5 * Math.pow(1 - kk, 1.4);
+        r.rings[i].material.opacity = 0.34 * Math.pow(1 - kk, 1.4);
         r.rings[i].scale.setScalar(R * (0.3 + 1.15 * easeOut(kk)));
         r.rings[i].position.y = 0.115 + kk * 0.1;
       }
-      r.core.material.opacity = 0.8 * Math.exp(-p * 8);
+      r.core.material.opacity = 0.45 * Math.exp(-p * 8);
       r.core.position.set(0, 0.5, 0);
-      r.core.scale.setScalar(R * (0.2 + p * 0.35));
+      r.core.scale.setScalar(R * (0.18 + p * 0.28));
     },
   },
 
