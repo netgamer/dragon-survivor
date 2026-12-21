@@ -772,6 +772,35 @@
 
   track("landing_view", { placement: "landing" });
 
+  // 9일차 1부 — 유입 UTM(예: X → utm_source=x&utm_medium=post)을 랜딩 밖 http 링크와 Play referrer 로 이어준다.
+  // 허브(wzd-hub)·제작 일지(dragon-survivor-blog)와 같은 규격: utm_source·utm_medium 만 이어받고 캠페인은 보존한다.
+  (function inheritIncomingUtm() {
+    var qp = function (n) { try { return (new URLSearchParams(location.search)).get(n) || ""; } catch (e) { return ""; } };
+    var inSource = qp("utm_source"), inMedium = qp("utm_medium");
+    if (!inSource && !inMedium) return;
+    [].slice.call(document.querySelectorAll("a[href]")).forEach(function (a) {
+      var raw = a.getAttribute("href") || "";
+      if (!/^https?:/i.test(raw)) return;
+      try {
+        var u = new URL(a.href);
+        if (u.hostname === "play.google.com" && u.searchParams.has("referrer")) {
+          var inner = new URLSearchParams(u.searchParams.get("referrer") || "");
+          if (!inner.has("utm_campaign")) return;
+          if (inSource) inner.set("utm_source", inSource);
+          if (inMedium) inner.set("utm_medium", inMedium);
+          var encoded = encodeURIComponent(inner.toString());
+          var qs = u.search.replace(/([?&]referrer=)[^&]*/, function (m, p1) { return p1 + encoded; });
+          a.setAttribute("href", u.origin + u.pathname + qs + u.hash);
+          return;
+        }
+        if (!u.searchParams.has("utm_source") && !u.searchParams.has("utm_medium")) return;
+        if (inSource) u.searchParams.set("utm_source", inSource);
+        if (inMedium) u.searchParams.set("utm_medium", inMedium);
+        a.setAttribute("href", u.href);
+      } catch (err) {}
+    });
+  })();
+
   var tossFallbackTimer = null;
   function showTossFallback() {
     var box = document.getElementById("tossFallback");
