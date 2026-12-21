@@ -134,7 +134,7 @@
           <nav class="ds-web-links" id="ds-web-links" aria-label="제작 일지와 다른 스토어" hidden>
             <a href="https://netgamer.github.io/dragon-survivor-blog/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">📖 제작 일지</a>
             <a href="https://m.onestore.co.kr/v2/ko-kr/app/0001014048?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">🛒 원스토어</a>
-            <a href="https://toss.im/apps-in-toss?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">🎮 앱인토스</a>
+            <a href="intoss://dragon-survivor" data-intoss="dragon-survivor" data-cta="toss" data-cta-id="web_links_toss" data-placement="web_links" aria-label="토스 앱에서 드래곤 서바이버 열기">🎮 토스에서 시작</a>
             <a href="https://netgamer.github.io/wzd-hub/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=wzd_hub" target="_blank" rel="noopener">🏠 허브</a>
             <a href="https://netgamer.github.io/egg-gacha/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">🥚 알뽑기</a>
           </nav>
@@ -302,7 +302,7 @@
         </div>
         <p class="res-note" id="resNote"></p>
 
-        <!-- 보상형 광고 버튼(골드 2배·부활)은 토스 앱 WebView 안에서만 동적으로 붙인다 (src/toss/ad-ui.js). -->
+        <!-- 보상형 광고 버튼은 토스 앱 WebView 안에서만 동적으로 붙인다 (src/toss/ad-ui.js). -->
 
         <button class="btn btn-primary" id="againBtn" type="button">
           <span class="btn-label">다시 출격</span><span class="btn-sub">같은 드래곤으로</span>
@@ -372,6 +372,8 @@
   .ds-web-links[hidden] { display: none; }
   .ds-web-links a { flex: 1 1 0; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 12px; border-radius: 12px; background: #ffffff0e; box-shadow: inset 0 0 0 1px #ffffff1f; color: #cfc6ee; font-size: 12px; font-weight: 800; text-decoration: none; }
   .ds-web-links a:active { background: #ffffff1c; }
+  .ds-web-links a[data-cta="toss"] { background: #ffd21f; color: #111; box-shadow: 0 4px 12px #ffd21f33; }
+  .ds-web-links a[data-cta="toss"]:active { background: #f0c419; }
 </style>
 <script>
   if (/\.github\.io$/.test(location.hostname)) {
@@ -628,7 +630,16 @@
   var BANNER_VERSION = "v1.2.0-2026-12-17";
   var STORE_URL = "https://play.google.com/store/apps/details?id=com.netgamer.dragonsurvivor" +
     "&referrer=utm_source%3Dweb_landing%26utm_medium%3Dbanner%26utm_campaign%3Ddragon_survivor";
-  var UTM = { source: "web_landing", medium: "banner", campaign: "dragon_survivor" };
+  // 9일차 1부 — 유입 URL 의 utm_*(예: X → utm_source=x&utm_medium=post)을 우선 쓰고, 없으면 기존 기본값을 유지한다.
+  var UTM = (function () {
+    var q = null;
+    try { q = new URLSearchParams(location.search); } catch (e) { q = null; }
+    return {
+      source: (q && q.get("utm_source")) || "web_landing",
+      medium: (q && q.get("utm_medium")) || "banner",
+      campaign: (q && q.get("utm_campaign")) || "dragon_survivor"
+    };
+  })();
   var DISMISS_KEY = "ds_banner_dismissed_at";   // v1.0/v1.1과 같은 키 — 닫으면 두 시안 모두 7일 숨김
   var SESSION_KEY = "ds_banner_closed";         // 탭 세션 동안 닫힘
   var CLICK_KEY = "ds_banner_clicked_at";       // CTA 클릭 후 재노출 억제(옵션)
@@ -1037,6 +1048,78 @@
   if (VARIANT === "A") initA(); else initB();
 })();
 </script>
-<!-- DS-BANNER:END -->
+<!-- DS-FUNNEL:START -->
+<script>
+(function () {
+  "use strict";
+  // 9일차 1부 — 게임 웹(=/dragon-survivor/) 퍼널 보완
+  //  1) 유입 UTM(예: X → utm_source=x&utm_medium=post)을 밖으로 나가는 http 링크와 Play referrer 로 이어준다.
+  //  2) 토스 딥링크(intoss://dragon-survivor) 클릭을 GA4 cta_click·outbound_click·toss_click 으로 남긴다.
+  function qp(name) {
+    try { return (new URLSearchParams(location.search)).get(name) || ""; }
+    catch (e) { return ""; }
+  }
+  var inSource = qp("utm_source");
+  var inMedium = qp("utm_medium");
+  var inCampaign = qp("utm_campaign");
+
+  (function inheritIncomingUtm() {
+    if (!inSource && !inMedium) return;
+    [].slice.call(document.querySelectorAll("a[href]")).forEach(function (a) {
+      var raw = a.getAttribute("href") || "";
+      if (!/^https?:/i.test(raw)) return;
+      try {
+        var u = new URL(a.href);
+        if (u.hostname === "play.google.com" && u.searchParams.has("referrer")) {
+          var inner = new URLSearchParams(u.searchParams.get("referrer") || "");
+          if (!inner.has("utm_campaign")) return;
+          if (inSource) inner.set("utm_source", inSource);
+          if (inMedium) inner.set("utm_medium", inMedium);
+          var encoded = encodeURIComponent(inner.toString());
+          var qs = u.search.replace(/([?&]referrer=)[^&]*/, function (m, p1) { return p1 + encoded; });
+          a.setAttribute("href", u.origin + u.pathname + qs + u.hash);
+          return;
+        }
+        if (!u.searchParams.has("utm_source") && !u.searchParams.has("utm_medium")) return;
+        if (inSource) u.searchParams.set("utm_source", inSource);
+        if (inMedium) u.searchParams.set("utm_medium", inMedium);
+        a.setAttribute("href", u.href);
+      } catch (err) {}
+    });
+  })();
+
+  document.addEventListener("click", function (e) {
+    var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a) return;
+    var raw = a.getAttribute("href") || "";
+    if (!/^intoss:\/\//i.test(raw)) return;
+    var text = (a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    var payload = {
+      page_location: location.href,
+      page_title: document.title,
+      page_referrer: document.referrer || "",
+      cta_id: a.getAttribute("data-cta-id") || "",
+      placement: a.getAttribute("data-placement") || "",
+      cta_type: "toss",
+      cta_text: text,
+      link_text: text,
+      link_url: raw,
+      link_domain: "intoss",
+      outbound: true,
+      utm_source: inSource || "web_landing",
+      utm_medium: inMedium || "banner",
+      utm_campaign: inCampaign || "dragon_survivor"
+    };
+    try {
+      if (typeof window.gtag === "function") {
+        window.gtag("event", "cta_click", payload);
+        window.gtag("event", "outbound_click", payload);
+        window.gtag("event", "toss_click", payload);
+      }
+    } catch (err) {}
+  }, false);
+})();
+</script>
+<!-- DS-FUNNEL:END -->
 </body>
 </html>
