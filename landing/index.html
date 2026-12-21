@@ -62,6 +62,10 @@
   .btn-web{background:linear-gradient(180deg,#ffe07a,#ffb31f); color:#3a1d00;
            box-shadow:0 5px 0 #b56b00, 0 14px 28px rgba(255,171,31,.4), inset 0 1px 0 rgba(255,255,255,.65)}
   .btn-web:hover{filter:brightness(1.05)}
+  .btn-toss{background:linear-gradient(180deg,#2b2b2b,#0b0b0b); color:#ffd21f; box-shadow:0 5px 0 #000, 0 14px 28px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.22), 0 0 0 1px rgba(255,210,31,.55)}
+  .btn-toss:hover{filter:brightness(1.14)}
+  .toss-fallback{margin:14px 0 0; padding:12px 16px; border-radius:14px; background:#ffd21f; color:#111; font-size:13.5px; font-weight:800; line-height:1.55; max-width:560px}
+  .toss-fallback[hidden]{display:none!important}
   .btn-lg{min-height:58px; padding:0 26px; font-size:16px; border-radius:18px}
   .btn-sm{min-height:42px; padding:0 16px; font-size:13.5px; border-radius:12px}
   .gp{display:inline-grid; place-items:center; width:24px; height:24px; border-radius:7px;
@@ -342,6 +346,8 @@
     .fcard .num{display:none}
     .dgrid{grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
     .cta-row .btn{width:100%}
+    .hero .cta-row{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
+    .hero .cta-row .btn{width:auto; min-width:0; padding:0 6px; font-size:13px; white-space:normal; line-height:1.2; text-align:center}
     .sticky{display:block}
     footer{padding-bottom:120px}
     .pslide{flex-basis:88%}
@@ -387,6 +393,7 @@
           <h1>드래곤<br />서바이버</h1>
           <p class="lede">알을 깨서 <b>6파츠 드래곤</b>을 만들고, 몰려오는 몬스터를 베어내며 <b>6대 던전</b>의 끝을 버티는 3D 뱀서라이크.</p>
           <div class="cta-row">
+            <a class="btn btn-toss btn-lg" href="intoss://dragon-survivor" data-intoss="dragon-survivor" data-cta="toss" data-cta-id="landing_toss_hero" data-placement="hero">토스에서 바로 시작</a>
             <a class="btn btn-store btn-lg" href="https://play.google.com/store/apps/details?id=com.netgamer.dragonsurvivor&amp;referrer=utm_source%3Dweb_landing%26utm_medium%3Dbanner%26utm_campaign%3Ddragon_survivor"
                target="_blank" rel="noopener" data-cta="store" data-placement="hero">
               <span class="gp" aria-hidden="true">▶</span> Google Play 무료 설치
@@ -396,6 +403,7 @@
             <a class="btn btn-one btn-lg" href="https://m.onestore.co.kr/v2/ko-kr/app/0001014048?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor"
                target="_blank" rel="noopener" data-cta="onestore" data-placement="hero">원스토어에서 받기</a>
           </div>
+          <p class="toss-fallback" id="tossFallback" role="status" aria-live="polite" hidden>토스 앱이 열리지 않으면 토스 앱 → 앱인토스에서 ‘드래곤 서바이버’를 검색해 주세요.</p>
           <div class="trust">
             <span class="chip">6대 던전 · 보스 14종</span>
             <span class="chip ok">광고 없음</span>
@@ -592,7 +600,7 @@
       </div>
       <div class="toss-note">
         <b>앱인토스(토스 미니앱)</b>
-        <span>토스 앱 → <strong>앱인토스</strong>에서 <strong>드래곤 서바이버</strong>를 검색하거나 <code>intoss://dragon-survivor</code>로 열 수 있습니다. 토스 버전은 보상형 광고가 포함된 별도 배포입니다. <a href="https://toss.im/apps-in-toss?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener" data-cta="toss_info" data-placement="stores">앱인토스 안내</a></span>
+        <span>토스 앱 → <strong>앱인토스</strong>에서 <strong>드래곤 서바이버</strong>를 검색하거나 <code>intoss://dragon-survivor</code>로 열 수 있습니다. 토스 버전은 보상형 광고가 포함된 별도 배포입니다. <a href="intoss://dragon-survivor" data-intoss="dragon-survivor" data-cta="toss" data-cta-id="landing_toss_note" data-placement="stores">토스에서 바로 열기</a> · <a href="https://toss.im/apps-in-toss?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener" data-cta="toss_info" data-placement="stores">앱인토스 안내</a></span>
       </div>
     </div>
   </section>
@@ -671,6 +679,7 @@
       <h2>지금 한 판, 그다음은 손안에서</h2>
       <p>브라우저에서 먼저 해 보고, 마음에 들면 Android에 무료로 설치하세요.</p>
       <div class="cta-row">
+        <a class="btn btn-toss btn-lg" href="intoss://dragon-survivor" data-intoss="dragon-survivor" data-cta="toss" data-cta-id="landing_toss_final" data-placement="final">토스에서 바로 시작</a>
         <a class="btn btn-web btn-lg" href="https://play.google.com/store/apps/details?id=com.netgamer.dragonsurvivor&amp;referrer=utm_source%3Dweb_landing%26utm_medium%3Dbanner%26utm_campaign%3Ddragon_survivor"
            target="_blank" rel="noopener" data-cta="store" data-placement="final">
           <span class="gp" aria-hidden="true">▶</span> Google Play에서 무료 설치
@@ -735,7 +744,7 @@
       return { source: "(direct)", medium: "(none)", campaign: "(not_set)" };
     }
   })();
-  var LANDING_VERSION = "v3.1-2026-12-19";
+  var LANDING_VERSION = "v3.2-2026-12-21";
 
   function deviceType() {
     var w = window.innerWidth || 0;
@@ -762,12 +771,26 @@
 
   track("landing_view", { placement: "landing" });
 
+  var tossFallbackTimer = null;
+  function showTossFallback() {
+    var box = document.getElementById("tossFallback");
+    if (!box) return;
+    if (tossFallbackTimer) clearTimeout(tossFallbackTimer);
+    tossFallbackTimer = setTimeout(function () {
+      if (document.visibilityState === "visible") box.hidden = false;
+    }, 1400);
+  }
+
   document.addEventListener("click", function (e) {
     var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
     if (!a) return;
+    var raw = a.getAttribute("href") || "";
+    var isIntoss = /^intoss:\/\//i.test(raw);
     var href = a.href || "";
     var isHttp = /^https?:/i.test(href);
-    var isOutbound = isHttp && a.hostname !== location.hostname;
+    var isOutbound = isIntoss || (isHttp && a.hostname !== location.hostname);
+    var linkUrl = isIntoss ? raw : href;
+    var linkDomain = isIntoss ? "intoss" : a.hostname;
     var cta = a.getAttribute("data-cta");
     var placement = a.getAttribute("data-placement") || (cta ? "unknown" : "footer");
     var text = (a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80);
@@ -776,7 +799,7 @@
       // 표준 CTA 이벤트(전 채널 공통) + 기존 스토어/웹 이벤트(GA4 명세 호환)
       track("cta_click", {
         placement: placement, cta_id: ctaId, cta_text: text, cta_type: cta,
-        link_url: href, outbound: isOutbound
+        link_url: linkUrl, outbound: isOutbound
       });
       if (cta === "store") {
         track("store_cta_click", {
@@ -785,12 +808,15 @@
         });
       } else if (cta === "web") {
         track("play_web_click", { placement: placement, link_url: href });
+      } else if (cta === "toss") {
+        track("toss_click", { placement: placement, cta_id: ctaId, cta_label: text, link_url: linkUrl });
+        showTossFallback();
       }
     }
     if (isOutbound) {
       // GA4 표준 아웃바운드 클릭 파라미터(link_url·link_domain·outbound)
       track("outbound_click", {
-        link_url: href, link_domain: a.hostname, link_text: text, outbound: true,
+        link_url: linkUrl, link_domain: linkDomain, link_text: text, outbound: true,
         placement: placement, cta_id: ctaId
       });
     }
