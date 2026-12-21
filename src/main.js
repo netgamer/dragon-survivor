@@ -81,7 +81,9 @@ const el = {
   pull5: $('#pull5'),
   pull1Cost: $('#pull1Cost'),
   pull5Cost: $('#pull5Cost'),
-  adPull1: $('#adPull1'),
+  // Rewarded-ad buttons exist only inside the Toss app WebView (mounted lazily
+  // by src/toss/ad-ui.js); the plain web build has none.
+  adPull1: null,
   gachaHint: $('#gachaHint'),
   recentStrip: $('#recentStrip'),
   recentCount: $('#recentCount'),
@@ -135,8 +137,8 @@ const el = {
   resNote: $('#resNote'),
   againBtn: $('#againBtn'),
   homeBtn: $('#homeBtn'),
-  reviveAdBtn: $('#reviveAdBtn'),
-  goldAdBtn: $('#goldAdBtn'),
+  reviveAdBtn: null,
+  goldAdBtn: null,
   // hatch
   hatch: $('#hatch'),
   hatchStage: $('#hatchStage'),
@@ -173,6 +175,10 @@ let pendingResult = null;
 /** The result currently painted on the result modal (claimed or not). */
 let shownResult = null;
 let adBusy = false;
+/** Toss-only rewarded-ad UI (lazy chunk, src/toss/ad-ui.js). Null in the plain web build. */
+let adUi = null;
+let adUiPromise = null;
+let adButtonsWired = false;
 let lastBossSig = '';
 
 const roulette = new Roulette({
@@ -446,7 +452,7 @@ function renderStages() {
   const maxUnlocked = Math.max(1, cleared + 1);
   // enough cards to scroll back through the cleared ladder and peek ahead
   const last = Math.min(LEVEL_CAP, Math.max(12, maxUnlocked + 4));
-  el.stageTag.textContent = `${cleared} / ∞`;
+  el.stageTag.textContent = `${cleared} / ${LEVEL_CAP.toLocaleString('ko-KR')}`;
   // the six dungeons live in a compact dropdown off the panel head: each row
   // jumps to that dungeon's gate level and shows its bosses
   if (el.dungeonStrip) {
@@ -663,9 +669,40 @@ function rand(a, b) {
 
 /* -------------------------------------------------------------- toss ads -- */
 
+/**
+ * Load and mount the Toss-only rewarded-ad UI (buttons + copy live in the lazy
+ * chunk src/toss/ad-ui.js). Only called once `ads.available` is true, i.e.
+ * inside the Toss app WebView after the bridge answered; a plain browser never
+ * requests that chunk, so its page carries no ad-promise UI at all.
+ */
+function ensureAdUi() {
+  if (adUi) return Promise.resolve(true);
+  if (adUiPromise) return adUiPromise;
+  adUiPromise = import('./toss/ad-ui.js')
+    .then((mod) => {
+      adUi = mod;
+      Object.assign(el, mod.mountAdButtons());
+      if (!adButtonsWired) {
+        adButtonsWired = true;
+        if (el.adPull1) el.adPull1.addEventListener('click', adPull);
+        if (el.goldAdBtn) el.goldAdBtn.addEventListener('click', doubleGoldWithAd);
+        if (el.reviveAdBtn) el.reviveAdBtn.addEventListener('click', reviveWithAd);
+      }
+      syncAdButtons();
+      return true;
+    })
+    .catch(() => {
+      adUiPromise = null;
+      adUi = null;
+      return false;
+    });
+  return adUiPromise;
+}
+
 /** Reveal the rewarded-ad buttons only where the Toss bridge can serve them. */
 function syncAdButtons() {
   const on = !!ads.available;
+  if (on && !adUi) ensureAdUi();
   el.app.classList.toggle('has-ads', on);
   if (el.adPull1) {
     el.adPull1.hidden = !on || !ads.canShow('gacha');
@@ -686,12 +723,8 @@ function pendingResultShowsGoldBonus() {
 }
 
 function adOutcomeMessage(out, action) {
-  if (out.status === 'unsupported') return '지금은 광고를 볼 수 없어요';
-  if (out.status === 'failed') {
-    const tag = { timeout: 'timeout', no_fill: '1003', limited: '1005' }[out.reason] || out.reason || 'error';
-    return `광고를 불러오지 못했어요 · 잠시 후 다시 시도해 주세요 (${tag})`;
-  }
-  return `광고를 끝까지 봐야 ${action} 받을 수 있어요`;
+  if (adUi) return adUi.adOutcomeText(out, action);
+  return '지금은 사용할 수 없어요';
 }
 
 /**
@@ -704,8 +737,9 @@ function beginAdLoading(btn) {
   const sub = btn.querySelector('.btn-sub');
   const prevLabel = label ? label.textContent : '';
   const prevSub = sub ? sub.textContent : '';
-  if (label) label.textContent = '⏳ 광고 불러오는 중...';
-  if (sub) sub.textContent = '잠시만 기다려 주세요';
+  const loading = adUi ? adUi.AD_LOADING : { label: '', sub: '' };
+  if (label) label.textContent = loading.label;
+  if (sub) sub.textContent = loading.sub;
   btn.disabled = true;
   btn.classList.add('is-ad-loading');
   btn.setAttribute('aria-busy', 'true');
@@ -728,7 +762,7 @@ async function adPull() {
   adBusy = false;
   if (out.status !== 'rewarded') {
     syncAdButtons();
-    toast(adOutcomeMessage(out, '무료 뽑기를'), 2200);
+    toast(adOutcomeMessage(out, 'gacha'), 2200);
     return;
   }
   await pull(1, { free: true }); // reward already earned — skip the gem cost
@@ -745,7 +779,7 @@ async function doubleGoldWithAd() {
   adBusy = false;
   if (out.status !== 'rewarded') {
     syncAdButtons();
-    toast(adOutcomeMessage(out, '골드 2배를'), 2200);
+    toast(adOutcomeMessage(out, 'gold2x'), 2200);
     return;
   }
   applyGoldDouble();
@@ -762,7 +796,7 @@ function applyGoldDouble() {
   meta.save();
   updateWallet();
   if (el.result.classList.contains('open')) paintResult(res);
-  toast(`골드 2배! 💰 +${bonus}`, 2400);
+  if (adUi) toast(adUi.goldDoubledToast(bonus), 2400);
   sfx.levelup?.();
   return true;
 }
@@ -1283,17 +1317,20 @@ function paintResult(res) {
       ? ` · 🐲 Lv.${res.dragonLevel} 달성!`
       : ` · 🐲 ${res.dragonXp} XP`
     : '';
+  const baseNote = `전투 골드 ${res.gold} + 생존 보너스${res.firstClear ? ' + 첫 클리어 젬 보너스' : ''}${growth} · 이 드래곤만 성장합니다`;
   el.resNote.textContent = res.claimed
-    ? res.goldDoubled
-      ? `광고 보너스 +${res.goldBonus} 골드까지 받았어요 · 이 드래곤만 성장합니다`
-      : `전투 골드 ${res.gold} + 생존 보너스${res.firstClear ? ' + 첫 클리어 젬 보너스' : ''}${growth} · 이 드래곤만 성장합니다`
-    : '광고를 끝까지 보면 그 자리에서 부활해 이번 판을 이어갈 수 있어요';
+    ? res.goldDoubled && adUi
+      ? adUi.goldDoubledNote(res.goldBonus)
+      : baseNote
+    : adUi
+      ? adUi.reviveOfferNote()
+      : baseNote;
   if (el.goldAdBtn) {
     const offer = !!(res.claimed && !res.goldDoubled && (res.goldReward || 0) > 0 && ads.canShow('gold2x'));
     el.goldAdBtn.hidden = !offer;
-    if (offer) {
+    if (offer && adUi) {
       const label = el.goldAdBtn.querySelector('.btn-label');
-      if (label) label.textContent = `📺 광고 보고 골드 2배 (+${res.goldReward})`;
+      if (label) label.textContent = adUi.goldButtonLabel(res.goldReward);
     }
   }
 }
@@ -1307,7 +1344,7 @@ async function reviveWithAd() {
   restore();
   adBusy = false;
   if (out.status !== 'rewarded') {
-    toast(adOutcomeMessage(out, '부활을'), 2200);
+    toast(adOutcomeMessage(out, 'revive'), 2200);
     return;
   }
   applyRevive();
@@ -1325,7 +1362,7 @@ function applyRevive() {
     el.result.classList.add('open');
     el.result.setAttribute('aria-hidden', 'false');
     if (el.reviveAdBtn) el.reviveAdBtn.hidden = true;
-    toast('부활하지 못했지만 보상은 정산했어요', 2400);
+    toast(adUi ? adUi.reviveSettledToast() : '', 2400);
     return false;
   }
   pendingResult = null;
@@ -1335,7 +1372,7 @@ function applyRevive() {
   el.result.setAttribute('aria-hidden', 'true');
   battleActive = true;
   updateHud(arena.hudState());
-  toast('부활했습니다! 잠시 무적이에요', 2400);
+  toast(adUi ? adUi.reviveDoneToast() : '', 2400);
   sfx.levelup?.();
   return true;
 }
@@ -1442,8 +1479,6 @@ el.upTarget.addEventListener('click', (e) => {
 
 el.pull1.addEventListener('click', () => pull(1));
 el.pull5.addEventListener('click', () => pull(5));
-if (el.adPull1) el.adPull1.addEventListener('click', adPull);
-if (el.reviveAdBtn) el.reviveAdBtn.addEventListener('click', reviveWithAd);
 el.hatchCue.addEventListener('click', openHatch);
 
 el.dragonGrid.addEventListener('click', (e) => {
@@ -1597,7 +1632,6 @@ el.homeBtn.addEventListener('click', () => {
   setTab('home');
   renderHome();
 });
-if (el.goldAdBtn) el.goldAdBtn.addEventListener('click', doubleGoldWithAd);
 
 el.luCards.addEventListener('click', (e) => {
   const b = e.target.closest('.lucard');
@@ -1656,6 +1690,7 @@ ads
     onStart: () => sfx.pauseForAd(),
     onEnd: () => sfx.resumeFromAd(),
   })
+  .then((supported) => (supported ? ensureAdUi() : false))
   .then(() => syncAdButtons())
   .catch(() => syncAdButtons());
 
@@ -2051,6 +2086,8 @@ window.__dragonSurvivor = {
     reviveNow: () => applyRevive(),
     adPull: () => adPull(),
     goldNow: () => applyGoldDouble(),
+    /** Mount the Toss-only rewarded-ad buttons in a plain browser (tests). */
+    mountAdUi: () => ensureAdUi(),
     doubleGoldWithAd: () => doubleGoldWithAd(),
     addGold: (n) => {
       meta.addGold(n);

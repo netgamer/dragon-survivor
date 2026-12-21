@@ -20,10 +20,11 @@ await page.goto(url, { waitUntil: 'networkidle' });
 await page.waitForFunction(() => window.__dragonSurvivor?.ready === true, null, { timeout: 30000 });
 await page.waitForTimeout(700);
 
-await page.evaluate(() => {
+await page.evaluate(async () => {
   const app = window.__dragonSurvivor;
   app.ads.supported = true;
   app.ads.showRewarded = async () => ({ status: 'dismissed' });
+  await app.dev.mountAdUi();
   app.startBattle();
 });
 await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.4, null, { timeout: 25000 });

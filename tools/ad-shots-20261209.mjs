@@ -22,9 +22,10 @@ await page.waitForFunction(() => window.__dragonSurvivor?.ready === true, null, 
 await page.waitForTimeout(800);
 
 // gacha: free draw button
-await page.evaluate(() => {
+await page.evaluate(async () => {
   window.__dragonSurvivor.ads.supported = true;
   window.__dragonSurvivor.setTab('gacha');
+  await window.__dragonSurvivor.dev.mountAdUi();
 });
 await page.evaluate(() => {
   document.querySelector('#adPull1').hidden = false;
@@ -33,10 +34,11 @@ await page.waitForTimeout(700);
 await page.locator('#adPull1').screenshot({ path: `${OUT}/1-광고버튼-무료뽑기.png` });
 
 // defeat: revive button
-await page.evaluate(() => {
+await page.evaluate(async () => {
   const app = window.__dragonSurvivor;
   app.ads.supported = true;
   app.ads.showRewarded = async () => ({ status: 'dismissed' });
+  await app.dev.mountAdUi();
   app.startBattle();
 });
 await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.5, null, { timeout: 25000 });

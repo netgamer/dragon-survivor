@@ -236,7 +236,7 @@ export class TossRewardedAds {
       const out = { status: 'failed', reason: this.loadFailureReason() };
       if (code != null) out.code = code;
       try {
-        console.warn(`[ads] ${this.placement} 광고 로드 실패 (${out.reason})`);
+        console.warn(`[ads] ${this.placement} ad load failed (${out.reason})`);
       } catch (_) {
         /* no console in some webviews */
       }

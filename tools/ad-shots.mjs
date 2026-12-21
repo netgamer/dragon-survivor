@@ -20,9 +20,10 @@ await page.waitForFunction(() => window.__dragonSurvivor?.ready === true, null, 
 await page.waitForTimeout(800);
 
 // gacha: free draw button
-await page.evaluate(() => {
+await page.evaluate(async () => {
   window.__dragonSurvivor.ads.supported = true;
   window.__dragonSurvivor.setTab('gacha');
+  await window.__dragonSurvivor.dev.mountAdUi();
 });
 await page.evaluate(() => {
   document.querySelector('#adPull1').hidden = false;
@@ -32,10 +33,11 @@ await page.screenshot({ path: '/workspace/browser/ait-ads-gacha.png' });
 await page.locator('#adPull1').screenshot({ path: '/workspace/browser/ait-ads-gacha-btn.png' });
 
 // defeat: revive button
-await page.evaluate(() => {
+await page.evaluate(async () => {
   const app = window.__dragonSurvivor;
   app.ads.supported = true;
   app.ads.showRewarded = async () => ({ status: 'rewarded' });
+  await app.dev.mountAdUi();
   app.startBattle();
 });
 await page.waitForFunction(() => window.__dragonSurvivor.state().battle?.time > 0.5, null, { timeout: 30000 });

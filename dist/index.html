@@ -6,17 +6,29 @@
          안드로이드 앱(Capacitor · https://localhost)과 앱인토스 번들은 네트워크 통신을 하지 않고
          Play 데이터 보안 양식도 "수집·공유 없음"이라, 앱 안에서는 태그를 켜지 않는다. -->
     <script>
+      // GA4 — 스텁은 즉시 두고 gtag.js 로더·config 는 DOMContentLoaded(모듈 실행 완료) 뒤로 미룬다.
+      // Slow 3G(400kbps)에서 185KB gtag.js 가 게임 번들(775KB gzip) 대역폭을 먼저 잡아먹지 않도록.
+      // .github.io 웹 배포본에서만 로드한다(앱·앱인토스 번들은 네트워크 통신 없음).
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = window.gtag || function () {
+        window.dataLayer.push(arguments);
+      };
       if (/\.github\.io$/.test(location.hostname)) {
-        var gaScript = document.createElement('script');
-        gaScript.async = true;
-        gaScript.src = 'https://www.googletagmanager.com/gtag/js?id=G-D2D4ZETDX8';
-        document.head.appendChild(gaScript);
-        window.dataLayer = window.dataLayer || [];
-        window.gtag = function () {
-          window.dataLayer.push(arguments);
+        var loadDsGa = function () {
+          if (window.__dsGaLoaded) return;
+          window.__dsGaLoaded = true;
+          var gaScript = document.createElement('script');
+          gaScript.async = true;
+          gaScript.src = 'https://www.googletagmanager.com/gtag/js?id=G-D2D4ZETDX8';
+          document.head.appendChild(gaScript);
+          gtag('js', new Date());
+          gtag('config', 'G-D2D4ZETDX8');
         };
-        gtag('js', new Date());
-        gtag('config', 'G-D2D4ZETDX8');
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', loadDsGa, { once: true });
+        } else {
+          loadDsGa();
+        }
       }
     </script>
     <meta
@@ -24,6 +36,7 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no"
     />
     <meta name="theme-color" content="#07040f" />
+    <link rel="stylesheet" crossorigin href="./assets/style-BfhUbSGV.css" />
     <meta
       name="description"
       content="부화시킨 드래곤으로 몰려오는 몬스터를 베어내는 뱀서라이크. 알을 뽑아 전설의 드래곤을 부화시키세요."
@@ -47,14 +60,13 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%89%3C/text%3E%3C/svg%3E"
     />
-    <link rel="preload" as="image" href="./parts/body/spotted.webp" fetchpriority="high" />
-    <link rel="preload" as="image" href="./parts/bg/ivory.webp" fetchpriority="high" />
-    <link rel="preload" as="image" href="./parts/wings/storm.webp" fetchpriority="high" />
-    <link rel="preload" as="image" href="./parts/acc/ivory.webp" fetchpriority="high" />
-    <link rel="preload" as="image" href="./parts/horns/moss.webp" fetchpriority="high" />
-    <link rel="preload" as="image" href="./parts/eyes/ivory.webp" fetchpriority="high" />
-    <script type="module" crossorigin src="./assets/index-26KATuNz.js" fetchpriority="high"></script>
-    <link rel="stylesheet" crossorigin href="./assets/style-BfhUbSGV.css">
+    <link rel="preload" as="image" href="./parts/body/spotted.webp" />
+    <link rel="preload" as="image" href="./parts/bg/ivory.webp" />
+    <link rel="preload" as="image" href="./parts/wings/storm.webp" />
+    <link rel="preload" as="image" href="./parts/acc/ivory.webp" />
+    <link rel="preload" as="image" href="./parts/horns/moss.webp" />
+    <link rel="preload" as="image" href="./parts/eyes/ivory.webp" />
+    <script type="module" crossorigin src="./assets/index-Dzcrr5kq.js" fetchpriority="high"></script>
   </head>
   <body>
     <div id="app">
@@ -110,7 +122,7 @@
               <button class="dungeon-open" id="dungeonOpen" type="button" aria-expanded="false">
                 <span id="dungeonOpenBadge">🌲</span><span id="dungeonOpenName">숲속</span><i>▾</i>
               </button>
-              <span class="panel-tag" id="stageTag">0 / 30</span>
+              <span class="panel-tag" id="stageTag">0 / 9,999</span>
             </div>
             <div class="dungeon-strip" id="dungeonStrip" role="listbox" aria-label="던전 선택" hidden></div>
             <div class="stage-strip" id="stageStrip" role="listbox" aria-label="도전할 스테이지 선택"></div>
@@ -175,10 +187,7 @@
           </div>
           <p class="foot-note" id="gachaHint">전투에서 젬을 모아 전설의 드래곤을 노려보세요.</p>
 
-          <button class="btn btn-ad" id="adPull1" type="button" hidden>
-            <span class="btn-label">📺 광고 보고 무료 알 뽑기</span>
-            <span class="btn-sub">광고를 끝까지 보면 1회 무료</span>
-          </button>
+          <!-- 보상형 광고 버튼은 토스 앱 WebView 안에서만 동적으로 붙인다 (src/toss/ad-ui.js). -->
 
           <div class="panel tip-panel">
             <div class="panel-head"><h3>🧬 파츠가 능력치를 바꿉니다</h3><span class="panel-tag">TIP</span></div>
@@ -295,15 +304,7 @@
         </div>
         <p class="res-note" id="resNote"></p>
 
-        <button class="btn btn-ad" id="goldAdBtn" type="button" hidden>
-          <span class="btn-label">📺 광고 보고 골드 2배</span>
-          <span class="btn-sub">이번 판 골드를 한 번 더</span>
-        </button>
-
-        <button class="btn btn-ad" id="reviveAdBtn" type="button" hidden>
-          <span class="btn-label">📺 광고 보고 부활 (1회)</span>
-          <span class="btn-sub">체력 가득 + 잠깐 무적</span>
-        </button>
+        <!-- 보상형 광고 버튼(골드 2배·부활)은 토스 앱 WebView 안에서만 동적으로 붙인다 (src/toss/ad-ui.js). -->
 
         <button class="btn btn-primary" id="againBtn" type="button">
           <span class="btn-label">다시 출격</span><span class="btn-sub">같은 드래곤으로</span>

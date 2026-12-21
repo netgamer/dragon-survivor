@@ -584,14 +584,19 @@ await phase('모바일 — 앱인토스 리워드 광고 연동 (웹 폴백 · �
 
   await page.evaluate(() => window.__dragonSurvivor.setTab('gacha'));
   await page.waitForTimeout(400);
-  const gachaHidden = await page.$eval('#adPull1', (b) => b.hidden);
-  ok(gachaHidden === true, '알 뽑기 탭에서도 광고 버튼은 숨겨진 채 유지');
+  const webAdUi = await page.evaluate(() => ({
+    buttons: ['adPull1', 'goldAdBtn', 'reviveAdBtn'].filter((id) => document.getElementById(id)),
+    copy: /광고 보고/.test(document.documentElement.innerHTML),
+  }));
+  ok(webAdUi.buttons.length === 0, `웹 빌드 페이지에는 광고 버튼이 없다 (${webAdUi.buttons.join(', ') || 'none'})`);
+  ok(webAdUi.copy === false, '웹 빌드 HTML·DOM에 "광고 보고" 문구 없음');
 
   // 2. stubbed Toss bridge: rewarded draw is free, a dismissed ad gives nothing
   const freebie = await page.evaluate(async () => {
     const app = window.__dragonSurvivor;
     app.ads.supported = true;
     app.ads.showRewarded = async () => ({ status: 'dismissed' });
+    await app.dev.mountAdUi(); // Toss WebView only — lazy ad-ui chunk
     document.querySelector('#adPull1').hidden = false;
     const before = app.state();
     await app.dev.adPull();
@@ -850,7 +855,7 @@ await phase('모바일 — 무제한 스테이지 사다리 · 10종 보스 휠 
   }));
   ok(first.stage === 1 && first.text === '1', `스테이지 1 기본 선택 (${first.text})`);
   ok(/스테이지 1 출격/.test(first.cta), `출격 버튼이 선택 스테이지를 표시 (${first.cta})`);
-  ok(/∞/.test(first.tag), `무제한 표기 (${first.tag})`);
+  ok(/\/ 9,999$/.test(first.tag), `스테이지 상한 9,999 표기 (${first.tag})`);
   const lockedTry = await page.evaluate(() => window.__dragonSurvivor.dev.selectStage(5));
   ok(lockedTry === false, '잠긴 스테이지는 선택되지 않음');
 
