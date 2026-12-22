@@ -739,10 +739,11 @@
       return {
         source: q.get("utm_source") || (ext ? host : "(direct)"),
         medium: q.get("utm_medium") || (ext ? "referral" : "(none)"),
-        campaign: q.get("utm_campaign") || "(not_set)"
+        campaign: q.get("utm_campaign") || "(not_set)",
+        content: q.get("utm_content") || ""
       };
     } catch (e) {
-      return { source: "(direct)", medium: "(none)", campaign: "(not_set)" };
+      return { source: "(direct)", medium: "(none)", campaign: "(not_set)", content: "" };
     }
   })();
   var LANDING_VERSION = "v3.2-2026-12-21";
@@ -764,7 +765,8 @@
       viewport: window.innerWidth + "x" + window.innerHeight,
       utm_source: UTM.source,
       utm_medium: UTM.medium,
-      utm_campaign: UTM.campaign
+      utm_campaign: UTM.campaign,
+      utm_content: UTM.content
     };
     if (params) for (var k in params) if (Object.prototype.hasOwnProperty.call(params, k)) payload[k] = params[k];
     try { if (typeof window.gtag === "function") window.gtag("event", name, payload); } catch (e) {}

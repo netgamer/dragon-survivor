@@ -129,7 +129,8 @@
             <p class="stage-desc" id="stageDesc"></p>
           </div>
 
-          <!-- 9일차 2부 핫픽스 v1.0.0: 홈 하단 액션 도크 — 출격하기 + 토스 보조 CTA + 웹 5버튼 내비를 sticky로 첫 화면에 고정 -->
+          <!-- 9일차 2부 핫픽스 v1.0.0: 홈 하단 액션 도크 — 출격하기 + 토스 보조 CTA를 sticky로 첫 화면에 고정 -->
+          <!-- 9일차 3부 P2 옵션 B: 웹 5버튼 내비(#ds-web-links)는 도크 밖 #scr-home 일반 흐름으로 분리(도크 196px → 142px), 스크롤 시 노출 -->
           <div class="home-actions" id="homeActions">
             <button class="cta" id="battleBtn" type="button">
               <span class="cta-main">출격하기</span>
@@ -138,14 +139,14 @@
             <a class="home-toss-cta" id="homeTossCta" href="intoss://dragon-survivor" data-intoss="dragon-survivor" data-cta="toss" data-cta-id="home_toss_cta" data-placement="home_actions" aria-label="토스 앱에서 드래곤 서바이버 바로 시작" hidden>
               <span class="home-toss-cta__main">🎮 토스에서 바로 시작</span><span class="home-toss-cta__sub">설치 없이 1탭</span>
             </a>
-            <nav class="ds-web-links" id="ds-web-links" aria-label="제작 일지와 다른 스토어" hidden>
-              <a href="https://netgamer.github.io/dragon-survivor-blog/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">📖 제작일지</a>
-              <a href="https://m.onestore.co.kr/v2/ko-kr/app/0001014048?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">🛒 원스토어</a>
-              <a href="intoss://dragon-survivor" data-intoss="dragon-survivor" data-cta="toss" data-cta-id="web_links_toss" data-placement="web_links" aria-label="토스 앱에서 드래곤 서바이버 열기">🎮 토스 시작</a>
-              <a href="https://netgamer.github.io/wzd-hub/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=wzd_hub" target="_blank" rel="noopener">🏠 허브</a>
-              <a href="https://netgamer.github.io/egg-gacha/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">🥚 알뽑기</a>
-            </nav>
           </div>
+          <nav class="ds-web-links" id="ds-web-links" aria-label="제작 일지와 다른 스토어" hidden>
+            <a href="https://netgamer.github.io/dragon-survivor-blog/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">📖 제작일지</a>
+            <a href="https://m.onestore.co.kr/v2/ko-kr/app/0001014048?utm_source=web_landing&amp;utm_medium=banner&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">🛒 원스토어</a>
+            <a href="intoss://dragon-survivor" data-intoss="dragon-survivor" data-cta="toss" data-cta-id="web_links_toss" data-placement="web_links" aria-label="토스 앱에서 드래곤 서바이버 열기">🎮 토스 시작</a>
+            <a href="https://netgamer.github.io/wzd-hub/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=wzd_hub" target="_blank" rel="noopener">🏠 허브</a>
+            <a href="https://netgamer.github.io/egg-gacha/?utm_source=web_landing&amp;utm_medium=referral&amp;utm_campaign=dragon_survivor" target="_blank" rel="noopener">🥚 알뽑기</a>
+          </nav>
         </section>
 
         <!-- --------------------------------------------------------- upgrade -->
@@ -396,6 +397,15 @@
   .home-toss-cta[hidden] { display: none; }
   .home-toss-cta:active { background: linear-gradient(180deg, #f3d469, #f0b02c); }
   .home-toss-cta__sub { font-size: 11px; font-weight: 800; opacity: .72; }
+  /* 9일차 3부 P2 옵션 B — 5버튼 내비(#ds-web-links)는 sticky 도크 밖 #scr-home 일반 흐름. 도크 높이 196px → 142px. */
+  #scr-home > .ds-web-links { margin-top: 10px; }
+  /* 9일차 3부 P1/P3 — 토스 500 캠페인 유입(html.ds-campaign-toss) 한정: A안 Play 설치 배너 숨김 + 🎮 토스에서 바로 시작 승격(56px·상단).
+     직접 유입(web_landing·파라미터 없음)과 앱 호스트(Capacitor·앱인토스)에는 이 클래스가 붙지 않아 기존과 동일하다. */
+  html.ds-campaign-toss #ds-banner { display: none !important; }
+  html.ds-campaign-toss #scr-home .home-actions { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; padding-bottom: 6px; }
+  html.ds-campaign-toss #homeTossCta.home-toss-cta { order: -1; min-height: 56px; margin-top: 0; font-size: 17px; font-weight: 900;
+    box-shadow: 0 8px 22px rgba(255, 176, 43, .48), 0 0 0 1px rgba(255, 210, 31, .55), inset 0 1px 0 rgba(255, 255, 255, .78); }
+  html.ds-campaign-toss #scr-home .home-actions .cta { opacity: .92; }
 </style>
 <script>
   if (/\.github\.io$/.test(location.hostname)) {
@@ -444,7 +454,7 @@
     <div class="ds-card__copy">
       <p class="ds-card__eyebrow">드래곤 서바이버</p>
       <h2 class="ds-card__title">6대 던전 · 보스 14종</h2>
-      <p class="ds-card__hook">광고 없음 · 인앱 결제 없음</p>
+      <p class="ds-card__hook">웹 버전은 광고 없음 · 인앱 결제 없음</p>
       <p class="ds-card__sub">브라우저에서 한 판 해 보고, 손에 쥐고 계속하세요.</p>
       <div class="ds-card__actions">
         <a class="ds-card__cta"
@@ -671,6 +681,14 @@
   var VARIANT_KEY = "ds_banner_ab_variant";     // A/B 50/50 배정을 방문자에게 고정
   var CARD_SHOWN_KEY = "ds_banner_card_shown";  // 시안 B 1회만 노출(탭 세션)
   var CTA_LABEL = "Google Play에서 무료 설치";
+  // 9일차 3부 P1 — 토스 500 캠페인 유입(원본 utm_campaign=dragon_survivor + 소셜 utm_source)에서는 A안 Play 설치 배너를 띄우지 않는다.
+  //  직접 유입(web_landing)·파라미터 없음·앱 호스트는 기존대로 A안 배너 노출(호스트 조건은 아래 hostAllowed 가 그대로 막는다).
+  var CAMPAIGN_SOURCE_RE = /^(threads|x|tiktok|reddit|community|instagram|naver_cafe|naver_blog|youtube|kmong)$/i;
+  var IS_CAMPAIGN_TOSS = (function () {
+    var cq = null;
+    try { cq = new URLSearchParams(location.search); } catch (e) { cq = null; }
+    return !!cq && cq.get("utm_campaign") === "dragon_survivor" && CAMPAIGN_SOURCE_RE.test(cq.get("utm_source") || "");
+  })();
 
   var banner = document.getElementById("ds-banner");
   var card = document.getElementById("ds-banner-card");
@@ -813,6 +831,8 @@
 
   // ══ 시안 A v2 — 상단 바(PC) / 하단 고정 바(모바일) ══════════════════════════════
   function initA() {
+    // 9일차 3부 P1 — 캠페인 유입에서는 A안 Play 설치 배너를 노출하지 않는다(impression 계측도 하지 않음).
+    if (IS_CAMPAIGN_TOSS) { banner.hidden = true; return; }
     var ctaEl = banner.querySelector(".ds-banner__cta");
     var shown = false;
     var shownAt = 0;
@@ -1088,6 +1108,18 @@
   var inMedium = qp("utm_medium");
   var inCampaign = qp("utm_campaign");
 
+  // 9일차 3부 P1/P3 — 토스 500 캠페인 유입(dragon_survivor 캠페인 + 소셜 source) 판별.
+  //  github.io 웹(html.ds-web)에서만 html.ds-campaign-toss 를 붙여 A안 Play 설치 배너 숨김 + 🎮 토스에서 바로 시작 승격(P3).
+  //  직접 유입(web_landing·파라미터 없음)·앱 호스트(Capacitor·앱인토스)에는 붙지 않는다.
+  var isCampaignToss = inCampaign === "dragon_survivor" &&
+    /^(threads|x|tiktok|reddit|community|instagram|naver_cafe|naver_blog|youtube|kmong)$/i.test(inSource) &&
+    document.documentElement.classList.contains("ds-web");
+  if (isCampaignToss) {
+    document.documentElement.classList.add("ds-campaign-toss");
+    var campaignBanner = document.getElementById("ds-banner");
+    if (campaignBanner) campaignBanner.hidden = true;
+  }
+
   (function inheritIncomingUtm() {
     if (!inSource && !inMedium) return;
     [].slice.call(document.querySelectorAll("a[href]")).forEach(function (a) {
@@ -1133,7 +1165,8 @@
       outbound: true,
       utm_source: inSource || "web_landing",
       utm_medium: inMedium || "banner",
-      utm_campaign: inCampaign || "dragon_survivor"
+      utm_campaign: inCampaign || "dragon_survivor",
+      utm_content: qp("utm_content")
     };
     try {
       if (typeof window.gtag === "function") {
