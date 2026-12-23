@@ -1179,5 +1179,30 @@
 })();
 </script>
 <!-- DS-FUNNEL:END -->
+<!-- DS-SHORT-SCREEN v1.0.0 (10일차 2부 · 360x740 stage-panel 가시율): START -->
+<!-- 웹(github.io) 전용 · 좁은 화면(<=380px)에서만 홈 상단 블록을 압축해 stage-panel이 sticky 도크 위로 올라온다.
+     게임 로직 · DOM · 데이터 변경 없음. 390x844 이상 화면과 앱(Capacitor·앱인토스, html.ds-web 없음)은 영향 없음. -->
+<style>
+  @media (max-width: 380px) {
+    html.ds-web #scr-home > .hero { grid-template-columns: 104px minmax(0, 1fr); gap: 10px; }
+    html.ds-web #scr-home .hero-side { padding-top: 0; }
+    html.ds-web #scr-home .hero-name { font-size: 16px; margin-top: 1px; }
+    html.ds-web #scr-home .hero-sub { margin-top: 3px; }
+    html.ds-web #scr-home .statlist { margin-top: 5px; gap: 3px; }
+    html.ds-web #scr-home .statlist li { padding: 3px 6px; }
+    html.ds-web #scr-home .statlist li b { font-size: 12px; }
+    html.ds-web #scr-home .statlist li.small b { font-size: 11px; }
+    html.ds-web #scr-home .hero-growth { margin-top: 4px; padding: 4px 8px; }
+    html.ds-web #scr-home > .best-strip { margin: 5px 2px 0; align-items: baseline; font-size: 9px; }
+    html.ds-web #scr-home > .best-strip b { display: inline; margin-top: 0; margin-left: 2px; font-size: 11px; }
+    html.ds-web #scr-home .skill-panel { margin-top: 5px; padding: 8px 10px; }
+    html.ds-web #scr-home .skill-panel .panel-head { margin-bottom: 2px; }
+    html.ds-web #scr-home .skill-desc { font-size: 11px; line-height: 1.4; }
+    html.ds-web #scr-home .bonuslist { margin-top: 5px; gap: 3px; }
+    html.ds-web #scr-home .bonuslist li { padding: 2px 6px; }
+    html.ds-web #scr-home .stage-panel { margin-top: 5px; }
+  }
+</style>
+<!-- DS-SHORT-SCREEN v1.0.0:END -->
 </body>
 </html>
